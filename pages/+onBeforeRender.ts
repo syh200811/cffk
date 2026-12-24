@@ -13,7 +13,7 @@ export async function onBeforeRender(pageContext: PageContextServer) {
     return {
       pageContext: {
         site: {
-          name: "CFFK-Shop",
+          name: "活着的小窝",
           subtitle: buildLocalizedOptionalText(null, {}, "subtitle"),
           siteUrl: null,
           logo: null,

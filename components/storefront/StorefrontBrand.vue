@@ -1,6 +1,6 @@
 <template>
   <a href="/" class="flex min-w-0 items-center gap-2 font-semibold" :aria-label="messages.nav.home">
-    <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-9 shrink-0 rounded-md object-cover" />
+    <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
     <span class="truncate">{{ siteName }}</span>
   </a>
 </template>
@@ -17,6 +17,6 @@ type PageContext = ReturnType<typeof usePageContext> & { site?: Site | null };
 
 const pageContext = usePageContext() as PageContext;
 const { messages } = useStorefrontPreferences();
-const siteName = computed(() => pageContext.site?.name?.trim() || "CFFK-Shop");
+const siteName = computed(() => pageContext.site?.name?.trim() || "活着的小窝");
 const brandLogoUrl = computed(() => pageContext.site?.logo || logoUrl);
 </script>

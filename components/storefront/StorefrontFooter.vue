@@ -1,7 +1,13 @@
 <template>
   <footer>
     <div class="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-      <p class="whitespace-pre-wrap">{{ footerText }}</p>
+      <div class="flex items-center gap-3">
+        <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
+        <div class="min-w-0">
+          <p class="font-medium text-foreground">{{ siteName }}</p>
+          <p class="whitespace-pre-wrap">{{ footerText }}</p>
+        </div>
+      </div>
       <DropdownMenu v-if="supportContacts.length > 1">
         <DropdownMenuTrigger as-child>
           <Button type="button" variant="outline" size="sm">
@@ -31,8 +37,11 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { pickLocalizedText, type LocalizedText } from "@/lib/i18n/localized-text";
+import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 
 type Site = {
+  name?: string;
+  logo?: string | null;
   supportContact: LocalizedText;
   footerText: LocalizedText;
 };
@@ -45,7 +54,9 @@ type SupportContact = {
 const pageContext = usePageContext() as unknown as { site: Site };
 const site = pageContext.site;
 const { messages, locale } = useStorefrontPreferences();
-const footerText = computed(() => pickLocalizedText(site.footerText, locale.value));
+const siteName = computed(() => site.name?.trim() || "活着的小窝");
+const brandLogoUrl = computed(() => site.logo || logoUrl);
+const footerText = computed(() => pickLocalizedText(site.footerText, locale.value).trim() || messages.value.storefront.footerTagline);
 const supportContacts = computed<SupportContact[]>(() => pickLocalizedText(site.supportContact, locale.value)
   .split("\n")
   .map((line) => line.trim())

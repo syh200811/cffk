@@ -39,18 +39,15 @@ export function readCookieValue(cookieHeader: string | null | undefined, name: s
 
 /**
  * The locale used for rendering and for outbound messages on a request.
- * The cookie wins so the language chosen in the UI stays stable across devices
- * and full page loads; otherwise the browser's Accept-Language is used.
+ * This store serves Chinese buyers first, so the default is always Simplified
+ * Chinese; only an explicit language switch in the UI (stored in the cookie)
+ * changes it. The browser's Accept-Language is intentionally ignored so the
+ * storefront never flips to English on its own.
  */
 export function resolveRequestLocale(input: { cookie?: string | null; acceptLanguage?: string | null }): StorefrontLocale {
   const fromCookie = readCookieValue(input.cookie, storefrontLocaleCookie);
   if (isStorefrontLocale(fromCookie)) return fromCookie;
-
-  const accepted = (input.acceptLanguage ?? "")
-    .split(",")
-    .map((part) => part.split(";")[0]?.trim() ?? "")
-    .filter(Boolean);
-  return accepted.length > 0 ? detectBrowserLocale(accepted) : defaultStorefrontLocale;
+  return defaultStorefrontLocale;
 }
 
 export function resolveHeadersLocale(headers: Record<string, string | undefined> | undefined) {

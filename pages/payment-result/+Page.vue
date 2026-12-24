@@ -21,7 +21,11 @@
             <div class="flex items-center justify-between gap-4 rounded-md border p-4"><span>{{ messages.paymentResult.orderStatus }}</span><Badge :variant="statusVariant(order.status)">{{ statusLabel(order.status) }}</Badge></div>
             <div class="grid gap-3 border-y py-4"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.orderNumber }}</span><span class="font-mono text-xs">{{ order.orderNo }}</span></div><div v-if="order.skuName" class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.sku }}</span><span>{{ order.skuName }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.amount }}</span><span>{{ order.amount }}<CurrencyHint :currency="order.currency" /></span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.paymentStatusLabel }}</span><span>{{ paymentStatusLabel(order.paymentStatus) }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.deliveryStatusLabel }}</span><span>{{ deliveryStatusLabel(order.deliveryStatus) }}</span></div></div>
             <div v-if="order.deliveries.length"><p class="font-medium">{{ messages.paymentResult.deliveryContents }}</p><pre class="overflow-x-auto whitespace-pre-wrap rounded-md border bg-muted/50 p-3 font-mono text-xs leading-6">{{ order.deliveries.join("\n") }}</pre></div>
-            <p v-else class="text-muted-foreground">{{ messages.paymentResult.pendingDelivery }}</p>
+            <template v-else>
+              <p class="text-muted-foreground">{{ messages.paymentResult.pendingDelivery }}</p>
+              <p class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepPending }}</p>
+            </template>
+            <p v-if="order.deliveries.length" class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepDelivered }}</p>
           </template>
         </CardContent>
         <CardFooter class="flex justify-between gap-3">

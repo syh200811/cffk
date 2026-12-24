@@ -5,7 +5,7 @@ import vikeVue from "vike-vue/config";
 // https://vike.dev/config
 
 const config: Config = {
-  title: "CFFK-Shop",
+  title: "活着的小窝",
   description: "",
 
   passToClient: ["user", "unverifiedUser", "site", "locale", "rootInitialized", "registrationEnabled"],

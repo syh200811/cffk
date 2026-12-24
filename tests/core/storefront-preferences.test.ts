@@ -25,9 +25,10 @@ describe("request locale resolution", () => {
     expect(resolveRequestLocale({ cookie: "a=1; storefront-locale=en-US", acceptLanguage: "zh-CN,zh;q=0.9" })).toBe("en-US");
   });
 
-  test("uses Accept-Language when the cookie is missing or invalid", () => {
-    expect(resolveRequestLocale({ cookie: "storefront-locale=xx-YY", acceptLanguage: "en-GB,en;q=0.9" })).toBe("en-US");
-    expect(resolveRequestLocale({ acceptLanguage: "zh-Hant-TW,zh;q=0.9" })).toBe("zh-TW");
+  test("defaults to simplified Chinese regardless of Accept-Language", () => {
+    expect(resolveRequestLocale({ cookie: "storefront-locale=xx-YY", acceptLanguage: "en-GB,en;q=0.9" })).toBe("zh-CN");
+    expect(resolveRequestLocale({ acceptLanguage: "en-US,en;q=0.9" })).toBe("zh-CN");
+    expect(resolveRequestLocale({ acceptLanguage: "zh-Hant-TW,zh;q=0.9" })).toBe("zh-CN");
   });
 
   test("falls back to simplified Chinese", () => {

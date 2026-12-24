@@ -7,9 +7,9 @@ INSERT INTO `siteSetting` (
   `id`, `siteName`, `siteSubtitle`, `notice`, `timezone`, `createdAt`, `updatedAt`
 ) VALUES (
   1,
-  'CFFK-Shop',
-  '全球部署 一触即达',
-  '为数字虚拟商品 量身打造的自动寄售平台',
+  '活着的小窝',
+  '慢慢逛，猫在窝里等你',
+  '下单后扫码付款，备注填订单码，确认到账自动发货。',
   'Asia/Shanghai',
   unixepoch('now') * 1000,
   unixepoch('now') * 1000

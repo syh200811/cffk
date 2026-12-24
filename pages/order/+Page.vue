@@ -11,6 +11,7 @@
       <div class="mb-6">
         <h1 class="text-2xl font-semibold">{{ messages.guestOrders.title }}</h1>
         <p class="mt-1 text-sm text-muted-foreground">{{ messages.guestOrders.description }}</p>
+        <p class="mt-3 max-w-2xl rounded-2xl border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground shadow-sm">{{ messages.guestOrders.lookup.hint }}</p>
       </div>
 
       <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">

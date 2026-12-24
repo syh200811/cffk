@@ -1,9 +1,9 @@
 <template>
-  <main class="flex min-h-screen flex-col bg-muted/30">
+  <main class="flex min-h-screen flex-col bg-gradient-to-b from-violet-50/70 via-muted/30 to-muted/30 dark:from-violet-950/20">
     <header class="fixed inset-x-0 top-0 z-50 border-b bg-background/95 backdrop-blur">
       <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-4 px-5">
         <a href="/" class="flex min-w-0 items-center gap-2 font-semibold" @click="onBrandClick">
-          <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-9 shrink-0 rounded-md object-contain" />
+          <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
           <span class="truncate">{{ site.name }}</span>
         </a>
         <div class="flex shrink-0 items-center gap-2">
@@ -12,8 +12,16 @@
       </div>
     </header>
 
-    <section class="border-b bg-background pt-16">
-      <div class="mx-auto grid max-w-6xl gap-5 px-5 py-8 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center">
+    <section class="border-b bg-background/80 pt-16 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center gap-4 px-5 pt-8 sm:gap-5">
+        <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-16 shrink-0 rounded-3xl object-cover shadow-md ring-1 ring-black/5 sm:size-20" />
+        <div class="min-w-0">
+          <h1 class="truncate text-2xl font-semibold tracking-normal sm:text-3xl">{{ site.name }}</h1>
+          <p class="mt-1 text-sm leading-6 text-muted-foreground">{{ localizedSubtitle || messages.storefront.heroTagline }}</p>
+          <p v-if="localizedSubtitle" class="text-sm leading-6 text-muted-foreground">{{ messages.storefront.heroTagline }}</p>
+        </div>
+      </div>
+      <div class="mx-auto grid max-w-6xl gap-5 px-5 py-6 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center">
         <div v-if="localizedNotice" class="flex min-w-0 items-center gap-3 text-sm leading-6 text-muted-foreground">
           <div class="flex shrink-0 items-center gap-1.5">
             <InfoIcon class="size-4 shrink-0 text-foreground" />
@@ -73,13 +81,13 @@
       </div>
 
       <div v-if="visibleProducts.length" class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <article v-for="product in visibleProducts" :key="product.id" class="group overflow-hidden rounded-lg border bg-card transition-shadow hover:shadow-lg">
+        <article v-for="product in visibleProducts" :key="product.id" class="group overflow-hidden rounded-2xl border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-xl">
           <a :href="`/product/${product.slug}`" class="block">
             <div class="relative aspect-4/3 overflow-hidden bg-muted">
               <img :src="product.coverImage || defaultProductImage" :alt="productName(product)" class="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
               <Badge variant="secondary" class="absolute left-2 top-2 bg-background/90 text-xs backdrop-blur">{{ productCategoryName(product) || messages.storefront.products }}</Badge>
             </div>
-            <div class="flex min-h-28 flex-col p-3">
+            <div class="flex min-h-28 flex-col p-4">
               <h3 class="line-clamp-2 text-sm font-semibold tracking-normal">{{ productName(product) }}</h3>
               <p v-if="productSubtitle(product)" class="mt-1 line-clamp-1 text-xs text-muted-foreground">{{ productSubtitle(product) }}</p>
               <div class="mt-auto flex items-baseline justify-between gap-2 pt-3">
@@ -97,10 +105,37 @@
         </article>
       </div>
 
-      <div v-else class="mt-6 border border-dashed bg-background px-6 py-16 text-center">
+      <div v-else class="mt-6 rounded-3xl border border-dashed bg-background px-6 py-16 text-center">
         <PackageOpenIcon class="mx-auto size-8 text-muted-foreground" />
         <h3 class="mt-4 text-base font-semibold">{{ messages.storefront.noProducts }}</h3>
         <p class="mt-2 text-sm text-muted-foreground">{{ messages.storefront.noProductsDescription }}</p>
+      </div>
+    </section>
+
+    <section class="mx-auto w-full max-w-6xl px-5 pb-4">
+      <div class="rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
+        <h2 class="text-xl font-semibold tracking-normal">{{ messages.storefront.guideTitle }}</h2>
+        <p class="mt-1 text-sm text-muted-foreground">{{ messages.storefront.guideSubtitle }}</p>
+        <ol class="mt-6 grid gap-4 sm:grid-cols-3">
+          <li v-for="(step, index) in guideSteps" :key="step.title" class="rounded-2xl bg-muted/50 p-5">
+            <span class="flex size-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{{ index + 1 }}</span>
+            <h3 class="mt-3 font-semibold">{{ step.title }}</h3>
+            <p class="mt-1.5 text-sm leading-6 text-muted-foreground">{{ step.text }}</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="mx-auto w-full max-w-6xl px-5 pb-12 pt-4">
+      <div class="rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
+        <h2 class="text-xl font-semibold tracking-normal">{{ messages.storefront.faqTitle }}</h2>
+        <p class="mt-1 text-sm text-muted-foreground">{{ messages.storefront.faqSubtitle }}</p>
+        <div class="mt-6 grid gap-4 sm:grid-cols-2">
+          <article v-for="item in faqItems" :key="item.question" class="rounded-2xl bg-muted/50 p-5">
+            <h3 class="font-semibold">{{ item.question }}</h3>
+            <p class="mt-1.5 text-sm leading-6 text-muted-foreground">{{ item.answer }}</p>
+          </article>
+        </div>
       </div>
     </section>
 
@@ -225,6 +260,17 @@ onMounted(() => {
   if (readCookieValue(document.cookie, noticeCookieName) !== noticeVersion(text)) noticePopupOpen.value = true;
 });
 const brandLogoUrl = computed(() => site.logo || logoUrl);
+const guideSteps = computed(() => [
+  { title: messages.value.storefront.step1Title, text: messages.value.storefront.step1Text },
+  { title: messages.value.storefront.step2Title, text: messages.value.storefront.step2Text },
+  { title: messages.value.storefront.step3Title, text: messages.value.storefront.step3Text },
+]);
+const faqItems = computed(() => [
+  { question: messages.value.storefront.faq1Question, answer: messages.value.storefront.faq1Answer },
+  { question: messages.value.storefront.faq2Question, answer: messages.value.storefront.faq2Answer },
+  { question: messages.value.storefront.faq3Question, answer: messages.value.storefront.faq3Answer },
+  { question: messages.value.storefront.faq4Question, answer: messages.value.storefront.faq4Answer },
+]);
 function productName(product: Product) { return pickLocalizedText(product.name, locale.value); }
 function productSubtitle(product: Product) { return product.subtitle ? pickLocalizedOptionalText(product.subtitle, locale.value) : null; }
 function productCategoryName(product: Product) { return product.categoryName ? pickLocalizedOptionalText(product.categoryName, locale.value) : null; }

@@ -73,7 +73,7 @@ import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 type Site = { name?: string | null; logo?: string | null };
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { site?: Site | null };
 const { messages } = useStorefrontPreferences();
-const siteName = computed(() => pageContext.site?.name?.trim() || "CFFK-Shop");
+const siteName = computed(() => pageContext.site?.name?.trim() || "活着的小窝");
 const brandLogoUrl = computed(() => pageContext.site?.logo || logoUrl);
 
 const {

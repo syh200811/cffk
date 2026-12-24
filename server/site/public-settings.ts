@@ -40,12 +40,14 @@ type CacheEntry = {
 const CACHE_TTL_MS = 60_000;
 let settingsCache: CacheEntry | null = null;
 
-export const DEFAULT_FOOTER_TEXT = "© 2026 CFFK 基于 GitHub 开源";
-export const DEFAULT_SUPPORT_CONTACT = "TG互助群|https://t.me/edgeKeyGroup";
+// Empty on purpose: the storefront renders a cozy default footer from the
+// site name, and no support contact is shown until the merchant configures one.
+export const DEFAULT_FOOTER_TEXT = "";
+export const DEFAULT_SUPPORT_CONTACT = "";
 
 const defaultSettings: SiteSettingRecord = {
   id: 1,
-  siteName: "CFFK-Shop",
+  siteName: "活着的小窝",
   siteUrl: null,
   siteSubtitle: null,
   logo: null,

@@ -6,16 +6,16 @@
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" class="h-14 cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                <img :src="brandLogoUrl" alt="CFFK Logo" class="aspect-square size-10 rounded-lg object-cover" />
+                <img :src="brandLogoUrl" alt="活着的小窝 Logo" class="aspect-square size-10 rounded-lg object-cover" />
                 <div class="grid flex-1 text-left leading-tight">
-                  <span class="truncate text-sm font-semibold">CFFK发卡</span>
+                  <span class="truncate text-sm font-semibold">活着的小窝</span>
                   <span class="truncate text-xs">系统管理后台</span>
                 </div>
                 <ChevronsUpDownIcon class="ml-auto" />
               </SidebarMenuButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="right" align="start" :side-offset="8" class="w-64">
-              <DropdownMenuLabel>关于 CFFK 发卡</DropdownMenuLabel>
+              <DropdownMenuLabel>关于小窝后台</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem @select.prevent="checkUpdate">
