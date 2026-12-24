@@ -7,12 +7,13 @@ import {
   parseBepusdtConfig,
   parseEpayConfig,
   parseHashpayConfig,
+  parseManualQrConfig,
   parsePerpayConfig,
   parseStripeConfig,
   type PaymentProviderConfig,
 } from "@/lib/config-schemas";
 
-export type PaymentProviderKind = "ALIPAY" | "EPAY" | "BEPUSDT" | "STRIPE" | "HASHPAY" | "PERPAY";
+export type PaymentProviderKind = "ALIPAY" | "EPAY" | "BEPUSDT" | "STRIPE" | "HASHPAY" | "PERPAY" | "MANUAL_QR";
 export type PaymentChannel = "web" | "wap" | "face_to_face" | "alipay" | "wxpay" | "qqpay";
 
 
@@ -127,6 +128,24 @@ export const paymentProviderDefinitions: Record<PaymentProviderKind, ProviderDef
     defaults: { schemaVersion: 1, baseUrl: "", apiSecret: "", webhookSecret: "", notifyUrl: "", returnUrl: "" },
     parseConfig: parsePerpayConfig, getChannels: () => [], createAdapter: (config) => createProviderAdapter("PERPAY", config), callbackResponse: "json",
     supportedCurrencies: ["CNY"],
+  },
+  MANUAL_QR: {
+    provider: "MANUAL_QR",
+    title: "个人收款码（半自动）",
+    schemaVersion: 1,
+    fields: [
+      { key: "channels", label: "收款渠道", type: "multi_select", required: true, min: 1, options: [{ label: "支付宝", value: "alipay" }, { label: "微信", value: "wxpay" }], description: "买家扫你的个人收款码付款，按商品原价付款、备注填订单码；你在后台确认到账后系统自动发货。" },
+      { key: "alipayQrImage", label: "支付宝收款码图片", type: "textarea", required: false, description: "填图片链接（https://...），或把收款码图片转成 base64 data URI 粘贴（data:image/png;base64,...）。启用支付宝渠道时必填，建议压缩到 100KB 以内。" },
+      { key: "wxpayQrImage", label: "微信收款码图片", type: "textarea", required: false, description: "填图片链接（https://...），或把收款码图片转成 base64 data URI 粘贴（data:image/png;base64,...）。启用微信渠道时必填，建议压缩到 100KB 以内。" },
+      { key: "notice", label: "买家提醒（可选）", type: "textarea", required: false, description: "显示在付款页的额外提醒，例如把付款截图发到你的频道/联系方式。" },
+      { ...common.returnUrl, required: false },
+    ],
+    defaults: { schemaVersion: 1, channels: ["alipay", "wxpay"], alipayQrImage: "", wxpayQrImage: "", notice: "", returnUrl: "" },
+    parseConfig: parseManualQrConfig,
+    getChannels: (config) => "channels" in config ? config.channels : [],
+    createAdapter: (config) => createProviderAdapter("MANUAL_QR", config),
+    supportedCurrencies: ["CNY"],
+    callbackResponse: "text",
   },
 };
 

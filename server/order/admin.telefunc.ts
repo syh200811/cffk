@@ -1,5 +1,5 @@
 import { telefuncAction } from "@/server/telefunc-action";
-import { and, asc, count, desc, eq, gte, isNull, like, lt, lte, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or } from "drizzle-orm";
 import { order, orderDelivery, paymentLog, supplierOrder } from "@/database/drizzle/schema";
 import { appError } from "@/lib/app-error";
 import { formatCnyMinor, formatMinor, isCurrencyCode } from "@/lib/money";
@@ -10,6 +10,7 @@ import { getSiteSettings } from "@/server/site/public-settings";
 import { requireAdmin } from "@/server/telefunc-context";
 import type { AddressSnapshot } from "@/server/payment/types";
 import { closePendingOrder, deliverPaidOrder } from "./service";
+import { manualQrShortCode } from "@/lib/manual-qr";
 import { deleteClosedOrders } from "./delete";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { paymentRepository } from "@/server/payment/repository";
@@ -32,13 +33,16 @@ function parseAddressSnapshot(value: string | null): AddressSnapshot | null {
   }
 }
 
-async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number }) {
+async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean }) {
   const { database, db } = requireAdmin();
   const page = Math.max(1, Math.floor(input?.page ?? 1));
   const pageSize = Math.min(100, Math.max(10, Math.floor(input?.pageSize ?? 20)));
   const conditions = [];
   if (input?.query?.trim()) conditions.push(like(order.orderNo, `%${input.query.trim()}%`));
   if (input?.status) conditions.push(eq(order.status, input.status));
+  // MANUAL_QR orders whose buyer tapped "I have paid" and that still wait
+  // for the merchant to confirm receipt.
+  if (input?.awaitingConfirmation) conditions.push(eq(order.paymentProvider, "MANUAL_QR"), eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNotNull(order.buyerClaimedPaidAt));
   if (input?.deliveryStatus) conditions.push(eq(order.deliveryStatus, input.deliveryStatus));
   if (input?.startDate || input?.endDate) {
     const timezone = (await getSiteSettings(database)).timezone;
@@ -47,10 +51,10 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
   }
   const where = conditions.length ? and(...conditions) : undefined;
   const [orders, totalRows] = await Promise.all([
-    db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt }).from(order).where(where).orderBy(desc(order.createdAt), desc(order.id)).limit(pageSize).offset((page - 1) * pageSize),
+    db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(where).orderBy(desc(order.buyerClaimedPaidAt), desc(order.createdAt), desc(order.id)).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ value: count() }).from(order).where(where),
   ]);
-  return { orders: orders.map((record) => ({ ...record, skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY") })), total: totalRows[0]?.value ?? 0, page, pageSize };
+  return { orders: orders.map((record) => ({ ...record, skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null })), total: totalRows[0]?.value ?? 0, page, pageSize };
 }
 
 async function internalOnGetAdminOrderDetail(input: { orderId: number }) {
@@ -63,7 +67,7 @@ async function internalOnGetAdminOrderDetail(input: { orderId: number }) {
   ]);
   const { addressSnapshotJson, customFieldsJson, ...orderRecord } = record;
   const currency = isCurrencyCode(record.currency) ? record.currency : "CNY";
-  return { order: { ...orderRecord, amount: formatMinor(record.amount, currency), baseAmount: formatCnyMinor(record.baseAmount), addressSnapshot: parseAddressSnapshot(addressSnapshotJson), customFields: parseCustomFieldSnapshot(customFieldsJson) }, deliveries, payments };
+  return { order: { ...orderRecord, amount: formatMinor(record.amount, currency), baseAmount: formatCnyMinor(record.baseAmount), shortCode: manualQrShortCode(record.orderNo), addressSnapshot: parseAddressSnapshot(addressSnapshotJson), customFields: parseCustomFieldSnapshot(customFieldsJson) }, deliveries, payments };
 }
 
 async function internalOnCloseAdminOrder(input: { orderId: number }) {

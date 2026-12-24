@@ -68,7 +68,7 @@ import { authClient } from "@/lib/auth-client";
 import { classifyAuthError, type AuthErrorKind } from "@/lib/auth-error-messages";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { useTurnstile } from "@/lib/use-turnstile";
-import logoUrl from "@/assets/logo.svg?url";
+import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 
 type Site = { name?: string | null; logo?: string | null };
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { site?: Site | null };

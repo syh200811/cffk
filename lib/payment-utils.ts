@@ -12,11 +12,14 @@ export function formatCentsAsYuan(value: number): string {
 
 export function cacheQrPayment(payment: {
   orderNo: string;
-  payment?: { mode?: string; qrCode?: string; payableAmount?: number } | null;
+  payment?: { mode?: string; qrCode?: string; payableAmount?: number; qrImage?: string; notice?: string; shortCode?: string } | null;
 }) {
-  if (typeof window === "undefined" || payment.payment?.mode !== "qr" || !payment.payment.qrCode) return;
+  if (typeof window === "undefined" || payment.payment?.mode !== "qr" || (!payment.payment.qrCode && !payment.payment.qrImage)) return;
   try {
-    sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode);
+    if (payment.payment.qrCode) sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode);
+    if (payment.payment.qrImage) sessionStorage.setItem(`payment-qrimg:${payment.orderNo}`, payment.payment.qrImage);
+    if (payment.payment.notice) sessionStorage.setItem(`payment-notice:${payment.orderNo}`, payment.payment.notice);
+    else sessionStorage.removeItem(`payment-notice:${payment.orderNo}`);
     if (Number.isSafeInteger(payment.payment.payableAmount) && (payment.payment.payableAmount ?? 0) > 0) sessionStorage.setItem(`payment-payable:${payment.orderNo}`, String(payment.payment.payableAmount));
     else sessionStorage.removeItem(`payment-payable:${payment.orderNo}`);
   } catch { /* Session storage is optional. */ }

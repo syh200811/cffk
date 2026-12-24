@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
-import defaultLogoUrl from "@/assets/logo.svg?url";
+import { LOGO_CAT_DATA_URI as defaultLogoUrl } from "@/lib/logo-cat";
 import { seoTextFor } from "@/lib/i18n/seo";
 import { pickLocalizedText, resolveLocale, type LocalizedNullableText, type LocalizedText } from "@/lib/i18n/localized-text";
 

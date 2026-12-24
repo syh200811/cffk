@@ -23,7 +23,27 @@
               <div><dt class="text-xs text-muted-foreground">{{ messages.checkout.paymentStatusLabel }}</dt><dd class="mt-1 font-medium">{{ paymentStatusLabel(order.paymentStatus) }}</dd></div>
             </dl>
             <div v-if="order.paymentStatus === 'UNPAID'" class="grid justify-items-center gap-4 border-t pt-6 text-center">
-              <template v-if="isQrPaymentOrder(order)">
+              <template v-if="isManualQrOrder(order)">
+                <div v-if="payableAmount !== null" class="w-full rounded-xl border-2 border-primary/35 px-5 py-4 text-center shadow-sm" aria-live="polite">
+                  <p class="mt-1 text-4xl font-bold tracking-tight text-primary sm:text-5xl">{{ formatCnyMinor(payableAmount) }}<CurrencyHint currency="CNY" /></p>
+                  <p class="mt-3 text-sm font-medium leading-6 text-foreground">{{ messages.checkout.manualQr.payableNotice }}</p>
+                </div>
+                <div class="w-full rounded-xl border-2 border-destructive/50 bg-destructive/5 px-5 py-4 text-center" role="alert">
+                  <p class="text-sm font-medium text-muted-foreground">{{ messages.checkout.manualQr.shortCodeLabel }}</p>
+                  <p class="mt-1 flex items-center justify-center gap-3">
+                    <span class="font-mono text-4xl font-bold tracking-[0.2em] text-destructive sm:text-5xl">{{ order.shortCode }}</span>
+                    <Button variant="outline" size="sm" @click="copyShortCode">{{ copied ? messages.checkout.manualQr.copied : messages.checkout.manualQr.copy }}</Button>
+                  </p>
+                  <p class="mt-3 text-sm font-semibold leading-6 text-destructive">{{ messages.checkout.manualQr.warning }}</p>
+                </div>
+                <p class="font-medium">{{ t(messages.checkout.manualQr.scanWith, { channel: order.paymentChannel === "wxpay" ? messages.checkout.manualQr.wxpay : messages.checkout.manualQr.alipay }) }}</p>
+                <div class="w-full max-w-72"><img v-if="qrImage" :src="qrImage" :alt="messages.checkout.qrCodeLabel" class="w-full rounded-lg border" /><p v-else class="py-16 text-sm text-muted-foreground">{{ messages.checkout.preparingQrCode }}</p></div>
+                <p v-if="notice" class="max-w-md whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{{ notice }}</p>
+                <Alert v-if="order.buyerClaimedPaidAt" class="w-full text-left"><AlertTitle>{{ messages.checkout.manualQr.claimedTitle }}</AlertTitle><AlertDescription>{{ messages.checkout.manualQr.claimedDescription }}</AlertDescription></Alert>
+                <Button v-else size="lg" class="w-full max-w-72" :disabled="claiming" @click="claimPaid">{{ claiming ? messages.checkout.manualQr.claiming : messages.checkout.manualQr.claimPaid }}</Button>
+                <p class="text-xs text-muted-foreground">{{ messages.checkout.autoRefreshNotice }}</p>
+              </template>
+              <template v-else-if="isQrPaymentOrder(order)">
                 <div v-if="isPerpayQrPaymentOrder(order) && payableAmount !== null" class="w-full rounded-xl border-2 border-primary/35 px-5 py-4 text-center shadow-sm" aria-live="polite">
                   <p class="mt-1 text-4xl font-bold tracking-tight text-primary sm:text-5xl">{{ formatCnyMinor(payableAmount) }}<CurrencyHint currency="CNY" /></p>
                   <p class="mt-3 text-sm font-medium leading-6 text-foreground">{{ messages.checkout.exactAmountNotice }}</p>
@@ -61,7 +81,7 @@ import { getLocalOrderGroups } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
-import { onQueryOrder, onResumeOrderPayment, type PublicOrder } from "@/server/order/public.telefunc";
+import { onClaimOrderPaid, onQueryOrder, onResumeOrderPayment, type PublicOrder } from "@/server/order/public.telefunc";
 import { usePageContext } from "vike-vue/usePageContext";
 
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user?: { id: string } | null };
@@ -71,6 +91,10 @@ const orderNo = (typeof rawOrderNo === "string" ? rawOrderNo : "").trim();
 const guestEmail = ref<string | undefined>();
 const order = ref<PublicOrder | null>(null);
 const qrCode = ref("");
+const qrImage = ref("");
+const notice = ref("");
+const claiming = ref(false);
+const copied = ref(false);
 const payableAmount = ref<number | null>(null);
 const error = ref<string | null>(null);
 const resuming = ref(false);
@@ -91,10 +115,13 @@ async function loadOrder() {
     const record = await runTelefunc(() => onQueryOrder(queryInput()), { notifyError: false });
     if (!record) { error.value = guestEmail.value ? messages.value.checkout.errors.orderNotFound : messages.value.checkout.errors.accountOrderNotFound; return; }
     order.value = record;
-    if (record.paymentStatus === "UNPAID" && isQrPaymentOrder(record)) {
+    if (record.paymentStatus === "UNPAID" && (isQrPaymentOrder(record) || isManualQrOrder(record))) {
       try { qrCode.value = sessionStorage.getItem(`payment-qr:${record.orderNo}`) ?? ""; } catch { qrCode.value = ""; }
+      try { qrImage.value = sessionStorage.getItem(`payment-qrimg:${record.orderNo}`) ?? ""; } catch { qrImage.value = ""; }
+      try { notice.value = sessionStorage.getItem(`payment-notice:${record.orderNo}`) ?? ""; } catch { notice.value = ""; }
       try { const stored = Number(sessionStorage.getItem(`payment-payable:${record.orderNo}`)); payableAmount.value = Number.isSafeInteger(stored) && stored > 0 ? stored : null; } catch { payableAmount.value = null; }
-      if (!qrCode.value) await resumePayment();
+      if (payableAmount.value === null && record.payableAmount !== null) payableAmount.value = record.payableAmount;
+      if (isManualQrOrder(record) ? !qrImage.value : !qrCode.value) await resumePayment();
       startPolling();
     }
   } catch (cause) { error.value = userErrorMessage(cause); }
@@ -107,7 +134,7 @@ async function refreshOrder() {
     const record = await runTelefunc(() => onQueryOrder(queryInput()), { notifyError: false });
     if (!record) return;
     order.value = record;
-    if (record.paymentStatus !== "UNPAID") { stopPolling(); qrCode.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
+    if (record.paymentStatus !== "UNPAID") { stopPolling(); qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
   } catch { /* The next poll retries. */ }
 }
 async function resumePayment() {
@@ -115,11 +142,24 @@ async function resumePayment() {
   resuming.value = true;
   try {
     const payment = await runTelefunc(() => onResumeOrderPayment(queryInput()), { notifyError: false });
-    if (payment.payment?.mode === "qr" && payment.payment.qrCode) { qrCode.value = payment.payment.qrCode; payableAmount.value = payment.payment.payableAmount ?? null; try { sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode); if (payment.payment.payableAmount) sessionStorage.setItem(`payment-payable:${payment.orderNo}`, String(payment.payment.payableAmount)); } catch { /* Session storage is optional. */ } return; }
+    if (payment.payment?.mode === "qr" && (payment.payment.qrCode || payment.payment.qrImage)) { qrCode.value = payment.payment.qrCode ?? ""; qrImage.value = payment.payment.qrImage ?? ""; notice.value = payment.payment.notice ?? ""; payableAmount.value = payment.payment.payableAmount ?? null; try { if (payment.payment.qrCode) sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode); if (payment.payment.qrImage) sessionStorage.setItem(`payment-qrimg:${payment.orderNo}`, payment.payment.qrImage); if (payment.payment.notice) sessionStorage.setItem(`payment-notice:${payment.orderNo}`, payment.payment.notice); if (payment.payment.payableAmount) sessionStorage.setItem(`payment-payable:${payment.orderNo}`, String(payment.payment.payableAmount)); } catch { /* Session storage is optional. */ } return; }
     error.value = messages.value.checkout.errors.qrCodeFailed;
   } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.errors.qrCodeFailed); } finally { resuming.value = false; }
 }
 function paymentStatusLabel(status: PublicOrder["paymentStatus"]) { return { UNPAID: messages.value.checkout.paymentStatus.unpaid, PAID: messages.value.checkout.paymentStatus.paid, FAILED: messages.value.checkout.paymentStatus.failed }[status]; }
 function isQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY" || (record.paymentProvider === "ALIPAY" && record.paymentChannel === "face_to_face"); }
+function isManualQrOrder(record: PublicOrder) { return record.paymentProvider === "MANUAL_QR"; }
+async function copyShortCode() {
+  if (!order.value) return;
+  try { await navigator.clipboard.writeText(order.value.shortCode); copied.value = true; setTimeout(() => { copied.value = false; }, 2000); } catch { /* Clipboard may be unavailable; the code stays visible. */ }
+}
+async function claimPaid() {
+  if (!order.value || claiming.value) return;
+  claiming.value = true;
+  try {
+    const result = await runTelefunc(() => onClaimOrderPaid(queryInput()), { notifyError: false });
+    order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt };
+  } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed); } finally { claiming.value = false; }
+}
 function isPerpayQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY"; }
 </script>

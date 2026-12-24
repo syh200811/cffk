@@ -6,7 +6,7 @@
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" class="h-14 cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                <img :src="logoUrl" alt="CFFK Logo" class="aspect-square size-10 rounded-lg object-contain" />
+                <img :src="brandLogoUrl" alt="CFFK Logo" class="aspect-square size-10 rounded-lg object-cover" />
                 <div class="grid flex-1 text-left leading-tight">
                   <span class="truncate text-sm font-semibold">CFFK发卡</span>
                   <span class="truncate text-xs">系统管理后台</span>
@@ -141,7 +141,7 @@
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" class="cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                <Avatar class="size-8 rounded-lg"><AvatarFallback class="rounded-lg">{{ userInitials }}</AvatarFallback></Avatar>
+                <Avatar class="size-8 rounded-lg"><AvatarImage :src="brandLogoUrl" alt="" class="object-cover" /><AvatarFallback class="rounded-lg">{{ userInitials }}</AvatarFallback></Avatar>
                 <div class="grid flex-1 text-left text-sm leading-tight">
                   <span class="truncate font-medium">{{ currentUserName }}</span>
                   <span class="truncate text-xs">{{ currentUserEmail }}</span>
@@ -172,7 +172,7 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -180,12 +180,13 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { adminNavigation, adminPages, isAdminNavigationItemActive, type AdminNavigationGroup, type AdminNavigationItem } from "@/lib/admin-navigation";
 import { BellIcon, ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, ClipboardListIcon, ExternalLinkIcon, InfoIcon, KeyRoundIcon, LayoutDashboardIcon, LogOutIcon, PackageIcon, SettingsIcon, UserRoundCogIcon, UsersIcon } from "@lucide/vue";
-import logoUrl from "@/assets/logo.svg?url";
+import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 import { navigate } from "vike/client/router";
 import { computed, ref } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 
-const pageContext = usePageContext();
+const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { site?: { logo?: string | null; logoIcon?: string | null } | null };
+const brandLogoUrl = computed(() => pageContext.site?.logo || pageContext.site?.logoIcon || logoUrl);
 const basePath = computed(() => `/${pageContext.routeParams.adminPath}`);
 const currentUser = computed(() => pageContext.user ?? null);
 const currentUserName = computed(() => currentUser.value?.name?.trim() || currentUser.value?.email || "管理员");

@@ -40,6 +40,12 @@ export type PaymentResult = {
   qrCode?: string;
   paymentOrderNo?: string;
   payableAmount?: number;
+  /** MANUAL_QR: merchant collection QR image (URL or data URI), shown as-is. */
+  qrImage?: string;
+  /** MANUAL_QR: merchant-configured buyer notice. */
+  notice?: string;
+  /** MANUAL_QR: short order code the buyer must put in the payment remark. */
+  shortCode?: string;
 };
 
 export type PaymentCreateResult = {

@@ -16,6 +16,7 @@ import { validateDiscountForItem, positiveInteger } from "@/server/discount/serv
 import { allocateCardsForPaidOrder, countAvailableCards } from "@/server/inventory/allocator";
 import { validateAddressId, validateAddressInput } from "@/server/address/validation";
 import { generateOrderNo } from "@/server/order/order-number";
+import { manualQrShortCode } from "@/lib/manual-qr";
 import { PaymentLogService } from "@/server/payment/log-service";
 import type { AddressSnapshot, PaymentAddressInput } from "@/server/payment/types";
 import type { PaymentProviderKind } from "@/server/payment/registry";
@@ -28,7 +29,7 @@ import { assertSupplierSkuOrderable } from "@/server/supplier/eligibility";
 const DELIVERY_LEASE_MS = 5 * 60 * 1000;
 
 type ContactType = "EMAIL" | "QQ" | "TELEGRAM" | "OTHER";
-type PaymentProvider = "ALIPAY" | "EPAY" | "BEPUSDT" | "STRIPE" | "HASHPAY" | "PERPAY";
+type PaymentProvider = "ALIPAY" | "EPAY" | "BEPUSDT" | "STRIPE" | "HASHPAY" | "PERPAY" | "MANUAL_QR";
 
 export type CreateOrderInput = {
   productId: number;
@@ -425,7 +426,50 @@ export type QueriedOrder = {
   exchangeRate: number;
   createdAt: Date;
   deliveries: string[];
+  /** Exact payable amount in minor units (the item price; no tail). */
+  payableAmount: number | null;
+  /** MANUAL_QR: short order code for the payment remark. */
+  shortCode: string;
+  /** MANUAL_QR: buyer tapped "I have paid", awaiting merchant confirmation. */
+  buyerClaimedPaidAt: Date | null;
 };
+
+
+/**
+ * MANUAL_QR: the buyer says they paid the personal collection QR. Marks the
+ * order as awaiting merchant confirmation (idempotent) and logs it so the
+ * admin backend can surface it. Delivery still requires the merchant to
+ * confirm receipt via the replenish/confirm path.
+ */
+export async function claimOrderPaid(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<{ orderNo: string; buyerClaimedPaidAt: Date }> {
+  const normalizedOrderNo = orderNo.trim();
+  const normalizedEmail = normalizeOrderEmail(email ?? "");
+  const access = normalizedEmail
+    ? and(isNull(order.ownerUserId), eq(order.contactType, "EMAIL"), eq(order.contactEmailNormalized, normalizedEmail))
+    : ownerUserId
+      ? eq(order.ownerUserId, ownerUserId)
+      : null;
+  if (!normalizedOrderNo || !access) fail("ORDER_NOT_FOUND");
+  const db = createDrizzleDb(database);
+  const [record] = await db
+    .select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, paymentProvider: order.paymentProvider, buyerClaimedPaidAt: order.buyerClaimedPaidAt })
+    .from(order)
+    .where(and(eq(order.orderNo, normalizedOrderNo), access))
+    .limit(1);
+  if (!record) fail("ORDER_NOT_FOUND");
+  if (record.paymentProvider !== "MANUAL_QR") fail("ORDER_NOT_PAYABLE");
+  if (record.buyerClaimedPaidAt) return { orderNo: record.orderNo, buyerClaimedPaidAt: record.buyerClaimedPaidAt };
+  if (record.status !== "PENDING" || record.paymentStatus !== "UNPAID") fail("ORDER_NOT_PAYABLE");
+  const now = new Date();
+  const updated = await db
+    .update(order)
+    .set({ buyerClaimedPaidAt: now, updatedAt: now })
+    .where(and(eq(order.id, record.id), eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNull(order.buyerClaimedPaidAt)))
+    .returning({ buyerClaimedPaidAt: order.buyerClaimedPaidAt });
+  const claimedAt = updated[0]?.buyerClaimedPaidAt ?? now;
+  await new PaymentLogService(database).writeBestEffort({ orderId: record.id, provider: "MANUAL_QR", orderNo: record.orderNo, eventType: "BUYER_CLAIMED_PAID", verifyStatus: "PENDING", message: "买家已点击「我已付款」，等待商家确认到账", payload: { shortCode: manualQrShortCode(record.orderNo) } });
+  return { orderNo: record.orderNo, buyerClaimedPaidAt: claimedAt };
+}
 
 export async function getOrderForQuery(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<QueriedOrder | null> {
   const normalizedOrderNo = orderNo.trim();
@@ -442,7 +486,7 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
       : null;
   if (!access) return null;
   const db = createDrizzleDb(database);
-  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
+  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
   if (!record) return null;
   const currency = isCurrencyCode(record.currency) ? record.currency : BASE_CURRENCY;
   const deliveries = await db.select({ contentSnapshot: orderDelivery.contentSnapshot }).from(orderDelivery).where(and(eq(orderDelivery.orderId, record.id), eq(orderDelivery.status, "SUCCESS"))).orderBy(asc(orderDelivery.id));
@@ -461,6 +505,9 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
     baseAmount: formatMinor(record.baseAmount, BASE_CURRENCY),
     exchangeRate: record.exchangeRate,
     createdAt: record.createdAt,
+    payableAmount: record.amount,
+    shortCode: manualQrShortCode(record.orderNo),
+    buyerClaimedPaidAt: record.buyerClaimedPaidAt,
     deliveries: deliveries.flatMap((item) => {
       if (!item.contentSnapshot) return [];
       try {
@@ -482,6 +529,13 @@ export async function closeExpiredPendingOrders(database: D1Database, cutoff: Da
     eq(order.paymentStatus, "UNPAID"),
     lt(order.createdAt, cutoff),
     or(sql`${order.paymentProvider} != 'ALIPAY'`, closeableAlipayOrderIds.length ? inArray(order.id, closeableAlipayOrderIds) : sql`0 = 1`),
+    // MANUAL_QR buyers who tapped "I have paid" may have already sent real
+    // money; give the merchant 24h from the claim to confirm before closing.
+    or(
+      sql`${order.paymentProvider} != 'MANUAL_QR'`,
+      isNull(order.buyerClaimedPaidAt),
+      lt(order.buyerClaimedPaidAt, new Date(cutoff.getTime() - (24 * 60 - 30) * 60 * 1000)),
+    ),
   )).limit(limit);
   let closed = 0;
   for (const record of records) if ((await closePendingOrder(database, record.id)).closed) closed += 1;

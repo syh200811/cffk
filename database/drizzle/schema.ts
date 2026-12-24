@@ -275,6 +275,9 @@ export const order = sqliteTable(
     originalAmount: integer("originalAmount"),
     discountAmount: integer("discountAmount"),
     paidAt: integer("paidAt", { mode: "timestamp_ms" }),
+    // MANUAL_QR: when the buyer tapped "I have paid"; the order then waits
+    // for the merchant to confirm receipt instead of auto-closing in 30 min.
+    buyerClaimedPaidAt: integer("buyerClaimedPaidAt", { mode: "timestamp_ms" }),
     deliveredAt: integer("deliveredAt", { mode: "timestamp_ms" }),
     closedAt: integer("closedAt", { mode: "timestamp_ms" }),
     createdAt,

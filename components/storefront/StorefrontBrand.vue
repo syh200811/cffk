@@ -1,6 +1,6 @@
 <template>
   <a href="/" class="flex min-w-0 items-center gap-2 font-semibold" :aria-label="messages.nav.home">
-    <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-9 shrink-0 rounded-md object-contain" />
+    <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-9 shrink-0 rounded-md object-cover" />
     <span class="truncate">{{ siteName }}</span>
   </a>
 </template>
@@ -9,7 +9,7 @@
 import { computed } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 
-import logoUrl from "@/assets/logo.svg?url";
+import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 
 type Site = { name?: string | null; logo?: string | null };

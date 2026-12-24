@@ -71,6 +71,13 @@
       "when": 1798003952377,
       "tag": "0009_steady_vin_gonzales",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798141431330,
+      "tag": "0010_aspiring_red_ghost",
+      "breakpoints": true
     }
   ]
 }

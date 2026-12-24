@@ -69,7 +69,22 @@ export type PerpayConfig = {
   returnUrl: string;
 };
 
-export type PaymentProviderConfig = AlipayConfig | EpayConfig | BepusdtConfig | StripeConfig | HashpayConfig | PerpayConfig;
+export type ManualQrChannel = "alipay" | "wxpay";
+
+export type ManualQrConfig = {
+  schemaVersion: 1;
+  channels: ManualQrChannel[];
+  /** Personal Alipay collection QR image: HTTPS URL or base64 data URI. */
+  alipayQrImage: string;
+  /** Personal WeChat collection QR image: HTTPS URL or base64 data URI. */
+  wxpayQrImage: string;
+  /** Extra buyer-facing notice (e.g. where to send the payment screenshot). */
+  notice: string;
+  notifyUrl: string;
+  returnUrl: string;
+};
+
+export type PaymentProviderConfig = AlipayConfig | EpayConfig | BepusdtConfig | StripeConfig | HashpayConfig | PerpayConfig | ManualQrConfig;
 
 export type EmailProviderConfig =
   | { kind: "smtp"; host: string; port: number; secure: boolean; username: string; password: string; authType?: "plain" | "login" | "cram-md5"; from: string; fromName?: string; replyTo?: string }
@@ -290,6 +305,40 @@ export function parsePerpayConfig(json: string): PerpayConfig {
     webhookSecret: requirePerpaySecret(value.webhookSecret, "webhookSecret"),
     notifyUrl: requirePaymentUrl(value.notifyUrl, "notifyUrl", true),
     returnUrl: requirePaymentUrl(value.returnUrl, "returnUrl", true),
+  };
+}
+
+// Collection QR images live inline in the provider config (URL or data URI),
+// so cap the size to keep the config row and checkout payload sane. A
+// compressed QR screenshot is a few dozen KB; 700k chars is generous.
+const MANUAL_QR_IMAGE_MAX_LENGTH = 700_000;
+
+function parseManualQrImage(value: unknown, field: string): string {
+  const text = optionalString(value);
+  if (!text) return "";
+  if (text.length > MANUAL_QR_IMAGE_MAX_LENGTH) throw new Error(`Invalid configuration: ${field} is too large, compress the QR image first`);
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(text)) return text;
+  return requireUrl(text, field);
+}
+
+export function parseManualQrConfig(json: string): ManualQrConfig {
+  const value = parseJsonObject(json, "ManualQr");
+  requireSchemaVersion(value, "schemaVersion");
+  const channels = requireStringArray(value.channels, "channels", ["alipay", "wxpay"], 1) as ManualQrChannel[];
+  const alipayQrImage = parseManualQrImage(value.alipayQrImage, "alipayQrImage");
+  const wxpayQrImage = parseManualQrImage(value.wxpayQrImage, "wxpayQrImage");
+  if (channels.includes("alipay") && !alipayQrImage) throw new Error("Invalid configuration: alipayQrImage is required when the alipay channel is enabled");
+  if (channels.includes("wxpay") && !wxpayQrImage) throw new Error("Invalid configuration: wxpayQrImage is required when the wxpay channel is enabled");
+  const notice = optionalString(value.notice);
+  if (notice.length > 500) throw new Error("Invalid configuration: notice must be at most 500 characters");
+  return {
+    schemaVersion: 1,
+    channels,
+    alipayQrImage,
+    wxpayQrImage,
+    notice,
+    notifyUrl: requirePaymentUrl(value.notifyUrl ?? "", "notifyUrl", true),
+    returnUrl: requirePaymentUrl(value.returnUrl ?? "", "returnUrl", true),
   };
 }
 
