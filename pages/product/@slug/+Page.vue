@@ -50,36 +50,35 @@
           </article>
           <aside id="buy-form" class="h-fit scroll-mt-20 lg:sticky lg:top-0">
             <Card>
-              <CardHeader class="px-4 sm:px-6">
+              <CardHeader class="gap-1 px-3.5 pb-1 pt-3.5 sm:px-6 sm:pt-5">
                 <CardDescription class="flex items-center gap-2">
                   <span>{{ messages.productCheckout.currentPrice }}</span>
                   <Badge v-if="isWholesaleApplied" variant="secondary">{{ messages.productCheckout.wholesaleApplied }}</Badge>
                 </CardDescription>
-                <CardTitle class="flex flex-wrap items-baseline gap-2 text-3xl text-orange-600 tabular-nums">
+                <CardTitle class="flex flex-wrap items-baseline gap-2 text-[26px] leading-8 text-orange-600 tabular-nums">
                   <span>{{ activeUnitPriceText }}<CurrencyHint /></span>
                   <span v-if="strikethroughUnitPrice" class="text-sm font-normal text-muted-foreground line-through">{{ strikethroughUnitPrice }}</span>
                 </CardTitle>
-              </CardHeader><form class="grid min-w-0 gap-4 sm:gap-6" novalidate @submit.prevent="submit">
-                <CardContent class="grid min-w-0 gap-3.5 px-4 sm:gap-4 sm:px-6">
-                  <div v-if="data.skus.length > 1" class="grid gap-2 text-sm font-medium">
+              </CardHeader><form class="grid min-w-0 gap-2.5 sm:gap-4" novalidate @submit.prevent="submit">
+                <CardContent class="grid min-w-0 gap-2.5 px-3.5 sm:gap-3 sm:px-6">
+                  <div v-if="data.skus.length > 1" class="grid gap-1.5 text-[13px] font-medium">
                     <span>{{ messages.productCheckout.selectSku }}</span>
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" :aria-label="messages.productCheckout.selectSku">
-                      <Button v-for="sku in data.skus" :key="sku.id" type="button" :variant="String(sku.id) === selectedSkuId ? 'default' : 'outline'" class="h-auto min-h-11 justify-start whitespace-normal px-3 py-2 text-left text-[15px] leading-5" :aria-pressed="String(sku.id) === selectedSkuId" @click="selectedSkuId = String(sku.id)">
+                      <Button v-for="sku in data.skus" :key="sku.id" type="button" :variant="String(sku.id) === selectedSkuId ? 'default' : 'outline'" class="h-auto min-h-9 justify-start whitespace-normal px-3 py-1.5 text-left text-sm leading-5" :aria-pressed="String(sku.id) === selectedSkuId" @click="selectedSkuId = String(sku.id)">
                         {{ skuName(sku) }} · {{ sku.price }}
                       </Button>
                     </div>
                   </div>
                   <p v-if="!methods.length" class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{{ messages.productCheckout.noAvailablePaymentChannel }}</p>
-                  <label v-if="!user" class="grid min-w-0 gap-2 text-sm font-medium">{{ messages.productCheckout.contactEmail }}<Input v-model="contactValue" type="text" autocomplete="off" maxlength="200" :placeholder="messages.productCheckout.contactOptionalHint" class="h-11" /></label>
-                  <div class="grid min-w-0 gap-2 text-sm font-medium">
-                    <span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span>
+                  <label v-if="!user" class="grid min-w-0 gap-1.5 text-[13px] font-medium">{{ messages.productCheckout.contactEmail }}<Input v-model="contactValue" type="text" autocomplete="off" maxlength="200" :placeholder="messages.productCheckout.contactOptionalHint" class="h-10 text-sm" /></label>
+                  <div class="grid min-w-0 gap-1.5 text-[13px] font-medium">
+                    <span class="flex items-baseline justify-between gap-2"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span><span v-if="quantityLimitNote" class="text-xs font-normal text-muted-foreground">{{ quantityLimitNote }}</span><span v-else-if="isStockLimited" class="text-xs font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span></span>
                     <div class="flex items-stretch gap-2">
-                      <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity <= selectedSku.minBuy" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(-1)"><MinusIcon /></Button>
-                      <Input v-model.number="quantity" type="number" inputmode="numeric" :min="selectedSku.minBuy" :max="purchaseLimit" :readonly="selectedSku.deliveryType === 'FIXED_CARD'" required class="h-11 min-w-0 flex-1 text-center" />
-                      <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity >= purchaseLimit" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(1)"><PlusIcon /></Button>
+                      <Button type="button" variant="outline" size="icon" class="size-10 shrink-0" :disabled="safeQuantity <= selectedSku.minBuy" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(-1)"><MinusIcon /></Button>
+                      <Input v-model.number="quantity" type="number" inputmode="numeric" :min="selectedSku.minBuy" :max="purchaseLimit" :readonly="selectedSku.deliveryType === 'FIXED_CARD'" required class="h-10 min-w-0 flex-1 text-center text-sm" />
+                      <Button type="button" variant="outline" size="icon" class="size-10 shrink-0" :disabled="safeQuantity >= purchaseLimit" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(1)"><PlusIcon /></Button>
                     </div>
-                    <span v-if="quantityLimitNote" class="text-[13px] font-normal leading-5 text-muted-foreground">{{ quantityLimitNote }}</span>
-                    <span v-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
+                    <span v-if="quantityLimitNote && isStockLimited" class="text-xs font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
                   </div>
                   <div v-if="selectedSku.wholesaleTiers.length" class="grid gap-2 rounded-md border bg-muted/30 p-3 text-xs">
                     <p class="font-medium text-foreground">{{ messages.productCheckout.wholesalePricing }}</p>
@@ -110,7 +109,7 @@
                       </div>
                     </div>
                   </FieldSet>
-                  <div v-if="methods.length" class="grid gap-2 text-sm font-medium">
+                  <div v-if="methods.length" class="grid gap-1.5 text-[13px] font-medium">
                     <span>{{ messages.productCheckout.paymentMethod }}</span>
                     <div class="grid grid-cols-2 gap-2" role="group" :aria-label="messages.productCheckout.paymentMethod">
                       <Button
@@ -118,7 +117,7 @@
                         :key="item.key"
                         type="button"
                         :variant="selectedMethod === item.key ? 'default' : 'outline'"
-                        class="h-auto min-h-11 justify-center whitespace-normal px-3 py-2 text-center text-[15px] leading-5"
+                        class="h-10 justify-center whitespace-normal px-3 py-1.5 text-center text-sm leading-5"
                         :aria-pressed="selectedMethod === item.key"
                         @click="selectedMethod = item.key"
                       >
@@ -126,20 +125,20 @@
                       </Button>
                     </div>
                   </div>
-                  <div class="grid gap-2 text-sm font-medium">
+                  <div class="grid gap-1.5 text-[13px] font-medium">
                     <span>{{ messages.productCheckout.discountCode }}</span>
                     <div class="flex gap-2">
-                      <Input v-model="discountCode" autocomplete="off" :disabled="isWholesaleApplied" class="h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-70" @keydown.enter.prevent="onApplyDiscount" />
-                      <Button type="button" variant="outline" class="h-11 shrink-0 px-4 disabled:opacity-60" :disabled="isWholesaleApplied || discountApplying || !discountCode.trim()" @click="onApplyDiscount">{{ discountApplying ? messages.productCheckout.applyingDiscount : messages.productCheckout.applyDiscount }}</Button>
+                      <Input v-model="discountCode" autocomplete="off" :disabled="isWholesaleApplied" class="h-10 text-sm disabled:bg-muted disabled:text-muted-foreground disabled:opacity-70" @keydown.enter.prevent="onApplyDiscount" />
+                      <Button type="button" variant="outline" class="h-10 shrink-0 px-4 text-sm disabled:opacity-60" :disabled="isWholesaleApplied || discountApplying || !discountCode.trim()" @click="onApplyDiscount">{{ discountApplying ? messages.productCheckout.applyingDiscount : messages.productCheckout.applyDiscount }}</Button>
                     </div>
-                    <p v-if="isWholesaleApplied" class="text-[13px] font-normal text-muted-foreground">{{ messages.productCheckout.wholesaleNoDiscountStack }}</p>
+                    <p v-if="isWholesaleApplied" class="text-xs font-normal text-muted-foreground">{{ messages.productCheckout.wholesaleNoDiscountStack }}</p>
                   </div>
                   <div v-if="discountPreview" class="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.productCheckout.originalAmount }}</span><span>{{ discountPreview.originalAmount }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t(messages.productCheckout.appliedDiscount, { code: discountPreview.code }) }}</span><span class="text-destructive">-{{ discountPreview.discountAmount }}</span></div><div class="flex justify-between gap-4 border-t pt-2 font-medium"><span>{{ messages.productCheckout.amountDue }}</span><span>{{ discountPreview.finalAmount }}<CurrencyHint /></span></div></div>
                   <div v-else-if="isWholesaleApplied || safeQuantity > 1" class="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.productCheckout.unitPriceLabel }}</span><span class="tabular-nums">{{ activeUnitPriceText }}</span></div><div class="flex justify-between gap-4 border-t pt-2 font-medium"><span>{{ messages.productCheckout.amountDue }}</span><span class="tabular-nums">{{ subtotalText }}<CurrencyHint /></span></div></div>
-                  <label class="grid gap-2 text-sm font-medium">{{ messages.productCheckout.buyerNote }}<Textarea v-model="buyerNote" rows="2" class="min-h-11 text-base md:text-sm" /></label>
-                  <div v-if="data.customFields.length" class="grid gap-3">
-                    <p class="text-sm font-medium">{{ messages.productCheckout.customFieldsTitle }}</p>
-                    <label v-for="field in data.customFields" :key="field.id" class="grid gap-2 text-sm font-medium">
+                  <label class="grid gap-1.5 text-[13px] font-medium">{{ messages.productCheckout.buyerNote }}<Textarea v-model="buyerNote" rows="1" class="min-h-10 resize-none py-2 text-sm" /></label>
+                  <div v-if="data.customFields.length" class="grid gap-2">
+                    <p class="text-[13px] font-medium">{{ messages.productCheckout.customFieldsTitle }}</p>
+                    <label v-for="field in data.customFields" :key="field.id" class="grid gap-1.5 text-[13px] font-medium">
                       <span class="flex items-center gap-1"><span v-if="field.required" class="text-destructive">*</span>{{ customFieldLabel(field) }}</span>
                       <Select v-if="field.type === 'select'" :model-value="customFieldValues[field.id]" @update:model-value="setCustomFieldValue(field.id, $event)">
                         <SelectTrigger :aria-label="customFieldLabel(field)"><SelectValue :placeholder="customFieldPlaceholder(field) || messages.productCheckout.selectPlaceholder" /></SelectTrigger>
@@ -152,7 +151,7 @@
                     </label>
                   </div>
                   <div v-if="checkoutTurnstileEnabled && turnstileSiteKey" ref="turnstileElement" class="min-h-16" />
-                </CardContent><CardFooter class="flex-col items-stretch gap-3 px-4 sm:px-6"><Button id="buy-submit" type="submit" class="h-11 text-[15px]" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-[13px] leading-5 text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
+                </CardContent><CardFooter class="flex-col items-stretch gap-2 px-3.5 pb-3.5 sm:px-6"><Button id="buy-submit" type="submit" class="h-11 text-[15px] font-semibold" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-xs leading-4 text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
               </form>
             </Card>
           </aside>
