@@ -1,7 +1,9 @@
 // Warm the browser HTTP cache with the pageContext JSON Vike fetches on
 // client-side navigation, so tapping ANY same-origin link (storefront
 // product cards, categories, footer, order lookup, login) does not wait on
-// the server. Admin pages are never prefetched (see isAdminPathname). The server
+// the server. Admin pages are prefetched only while browsing the admin area
+// itself (the merchant's own session on their own device; responses are
+// `private` cached), never from the storefront. The server
 // marks those responses `private, max-age=8` (see hono.ts), which bounds
 // staleness. Vike's own staticAssets viewport prefetch warms the JS chunks;
 // this module warms the data.
@@ -35,6 +37,16 @@ const ADMIN_SUB_SEGMENTS = new Set([
   "dash", "catalog", "orders", "push", "suppliers", "system", "users", "account",
 ]);
 
+/**
+ * May `targetPathname` be warmed from `currentPathname`? Admin targets only
+ * from inside the admin area, so storefront visitors never trigger admin
+ * requests, while the merchant's own navigation stays instant.
+ */
+export function canWarmPathname(targetPathname: string, currentPathname: string): boolean {
+  if (!isAdminPathname(targetPathname)) return true;
+  return isAdminPathname(currentPathname);
+}
+
 /** True for /{adminPath} and /{adminPath}/<admin page> style paths. */
 export function isAdminPathname(pathname: string): boolean {
   const segments = pathname.split("/").filter(Boolean);
@@ -65,7 +77,10 @@ function idlePrefetchAllowed(): boolean {
 }
 
 function concurrencyCap(): number {
-  return connection().effectiveType === "3g" ? 1 : 2;
+  if (connection().effectiveType === "3g") return 1;
+  // Admin nav has many links; warm them in parallel so the whole menu is
+  // ready before the merchant taps, not one-by-one.
+  return isAdminPathname(window.location.pathname) ? 4 : 2;
 }
 
 export function pageContextUrl(pathname: string): string {
@@ -82,7 +97,7 @@ function shouldWarm(url: URL, anchor?: HTMLAnchorElement | null): boolean {
     const rel = anchor.rel?.toLowerCase() ?? "";
     if (rel.includes("external") || rel.includes("nofollow")) return false;
   }
-  if (isAdminPathname(url.pathname)) return false;
+  if (!canWarmPathname(url.pathname, window.location.pathname)) return false;
   if (SKIP_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return false;
   if (SKIP_SEGMENTS.some((segment) => url.pathname.includes(segment))) return false;
   if (/\.(png|jpe?g|webp|svg|ico|css|js|json|txt|xml|pdf|zip|csv|xlsx?)$/i.test(url.pathname)) return false;

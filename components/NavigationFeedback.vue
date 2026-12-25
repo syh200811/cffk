@@ -10,13 +10,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
-import { refreshLinkPrefetch, startLinkPrefetch, stopLinkPrefetch, warmPageContext } from "@/lib/navigation-prefetch";
+import { refreshLinkPrefetch, startLinkPrefetch, stopLinkPrefetch, warmPageContext, warmVisibleNavLinks } from "@/lib/navigation-prefetch";
 
 const pageContext = usePageContext();
 const visible = ref(false);
 const progress = ref(0);
 let hideTimer: number | undefined;
 let trickleTimer: number | undefined;
+let rewarmTimer: number | undefined;
 
 function start() {
   window.clearTimeout(hideTimer);
@@ -85,6 +86,14 @@ onMounted(() => {
   document.addEventListener("focusin", onPointerDown, { capture: true });
   window.addEventListener("popstate", start);
   startLinkPrefetch();
+  scheduleWarm();
+  // Warmed pageContext entries expire after ~8s; re-warm visible nav links
+  // on a short cycle so a tap after reading a page for a while is still
+  // instant instead of a cold server round-trip. Cheap: only links whose
+  // warm entry expired are refetched, and only while the tab is visible.
+  rewarmTimer = window.setInterval(() => {
+    if (!document.hidden) warmVisibleNavLinks();
+  }, 6_000);
 });
 
 onBeforeUnmount(() => {
@@ -93,6 +102,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("click", onClick, { capture: true });
   document.removeEventListener("focusin", onPointerDown, { capture: true });
   window.removeEventListener("popstate", start);
+  window.clearInterval(rewarmTimer);
   stopLinkPrefetch();
 });
 </script>
