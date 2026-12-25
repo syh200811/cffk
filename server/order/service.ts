@@ -11,7 +11,7 @@ import { getSiteSettings, storeCurrency, storeExchangeRate } from "@/server/site
 import { isJsonFormEmail } from "@/lib/json-form-values";
 import { normalizeOrderEmail } from "@/lib/local-orders";
 import { isUsernamePlaceholderEmail } from "@/lib/username-account";
-import { canConfirmPayment } from "@/lib/order-state";
+import { canBuyerCancelOrder, canConfirmPayment } from "@/lib/order-state";
 import { PRODUCT_TRANSLATION_FIELDS, SKU_TRANSLATION_FIELDS, localizeContentText, readContentTranslations } from "@/lib/content-translations";
 import type { StorefrontLocale } from "@/lib/i18n/locale";
 import { validateDiscountForItem, positiveInteger } from "@/server/discount/service";
@@ -472,6 +472,8 @@ export type QueriedOrder = {
   shortCode: string;
   /** MANUAL_QR: buyer tapped "I have paid", awaiting merchant confirmation. */
   buyerClaimedPaidAt: Date | null;
+  /** Buyer cancelled this unpaid order themselves (status CLOSED). */
+  cancelledAt: Date | null;
 };
 
 
@@ -511,7 +513,7 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
   if (!normalizedOrderNo) return null;
   const access = orderAccessCondition(ownerUserId, email);
   const db = createDrizzleDb(database);
-  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
+  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
   if (!record) return null;
   const currency = isCurrencyCode(record.currency) ? record.currency : BASE_CURRENCY;
   const deliveries = await db.select({ contentSnapshot: orderDelivery.contentSnapshot }).from(orderDelivery).where(and(eq(orderDelivery.orderId, record.id), eq(orderDelivery.status, "SUCCESS"))).orderBy(asc(orderDelivery.id));
@@ -533,6 +535,7 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
     payableAmount: record.amount,
     shortCode: manualQrShortCode(record.orderNo),
     buyerClaimedPaidAt: record.buyerClaimedPaidAt,
+    cancelledAt: record.cancelledAt,
     deliveries: deliveries.flatMap((item) => {
       if (!item.contentSnapshot) return [];
       try {
@@ -559,7 +562,7 @@ export async function closeExpiredPendingOrders(database: D1Database, cutoff: Da
     or(
       sql`${order.paymentProvider} != 'MANUAL_QR'`,
       isNull(order.buyerClaimedPaidAt),
-      lt(order.buyerClaimedPaidAt, new Date(cutoff.getTime() - (24 * 60 - 30) * 60 * 1000)),
+      lt(order.buyerClaimedPaidAt, new Date(cutoff.getTime() - (24 * 60 - 5) * 60 * 1000)),
     ),
   )).limit(limit);
   let closed = 0;
@@ -567,19 +570,24 @@ export async function closeExpiredPendingOrders(database: D1Database, cutoff: Da
   return { scanned: records.length, closed };
 }
 
-export type OrderCloseReason = { eventType?: string; message?: string };
+export type OrderCloseReason = { eventType?: string; message?: string; buyerCancelled?: boolean };
 
 export async function closePendingOrder(database: D1Database, orderId: number, reason: OrderCloseReason = {}): Promise<{ closed: boolean }> {
   const db = createDrizzleDb(database);
   const [record] = await db.select({ orderNo: order.orderNo, productId: order.productId, productSkuId: order.productSkuId, quantity: order.quantity, paymentProvider: order.paymentProvider, discountCodeId: order.discountCodeId, physicalStockReserved: order.physicalStockReserved }).from(order).where(eq(order.id, orderId)).limit(1);
   if (!record) fail("ORDER_NOT_FOUND");
   const now = Date.now();
+  // Buyer self-cancel must never race a just-tapped "我已付款": every guard
+  // below also requires no payment claim, so stock is only released when the
+  // order really closes (and the PENDING->CLOSED transition makes repeat
+  // cancels / timeout closes release stock exactly once).
+  const claimGuard = reason.buyerCancelled ? " AND buyerClaimedPaidAt IS NULL" : "";
   const statements: D1PreparedStatement[] = [];
-  if (record.physicalStockReserved && record.productSkuId !== null) statements.push(database.prepare("UPDATE productSku SET physicalStock = physicalStock + ?, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM `order` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID' AND physicalStockReserved = 1)").bind(record.quantity, now, record.productSkuId, orderId));
-  if (record.discountCodeId !== null) statements.push(database.prepare("UPDATE discountCode SET reservedCount = CASE WHEN reservedCount > 0 THEN reservedCount - 1 ELSE 0 END, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM `order` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID')").bind(now, record.discountCodeId, orderId));
+  if (record.physicalStockReserved && record.productSkuId !== null) statements.push(database.prepare(`UPDATE productSku SET physicalStock = physicalStock + ?, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM \`order\` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID' AND physicalStockReserved = 1${claimGuard})`).bind(record.quantity, now, record.productSkuId, orderId));
+  if (record.discountCodeId !== null) statements.push(database.prepare(`UPDATE discountCode SET reservedCount = CASE WHEN reservedCount > 0 THEN reservedCount - 1 ELSE 0 END, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM \`order\` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID'${claimGuard})`).bind(now, record.discountCodeId, orderId));
   const orderUpdateIndex = statements.length;
   statements.push(
-    database.prepare("UPDATE `order` SET status = 'CLOSED', physicalStockReserved = 0, closedAt = ?, updatedAt = ? WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID'").bind(now, now, orderId),
+    database.prepare(`UPDATE \`order\` SET status = 'CLOSED', physicalStockReserved = 0, closedAt = ?, updatedAt = ?${reason.buyerCancelled ? ", cancelledAt = ?" : ""} WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID'${claimGuard}`).bind(...(reason.buyerCancelled ? [now, now, now, orderId] : [now, now, orderId])),
     database.prepare("INSERT INTO transactionGuard (id, value) VALUES (1, changes()) ON CONFLICT(id) DO UPDATE SET value = excluded.value"),
   );
   try {
@@ -588,6 +596,47 @@ export async function closePendingOrder(database: D1Database, orderId: number, r
   } catch {
     return { closed: false };
   }
-  await new PaymentLogService(database).writeBestEffort({ orderId, provider: record.paymentProvider as PaymentProviderKind, orderNo: record.orderNo, eventType: reason.eventType ?? "AUTO_CLOSE", verifyStatus: "PENDING", message: reason.message ?? "订单超时未支付，已自动关闭（30分钟）", payload: {} });
+  await new PaymentLogService(database).writeBestEffort({ orderId, provider: record.paymentProvider as PaymentProviderKind, orderNo: record.orderNo, eventType: reason.eventType ?? "AUTO_CLOSE", verifyStatus: "PENDING", message: reason.message ?? "订单超时未支付，已自动关闭（5分钟）", payload: {} });
   return { closed: true };
+}
+
+/**
+ * Buyer self-cancels an unpaid order from the checkout page. Only orders
+ * that are still PENDING/UNPAID with no "我已付款" claim can be cancelled;
+ * claimed orders may have real money in flight and must go through support.
+ * Idempotent: cancelling an already buyer-cancelled order succeeds again
+ * without releasing stock twice. Access uses the same condition as order
+ * lookup, so nobody can cancel someone else's order.
+ */
+export async function cancelOrderByBuyer(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<{ orderNo: string; cancelledAt: Date }> {
+  const normalizedOrderNo = orderNo.trim();
+  if (!normalizedOrderNo) fail("ORDER_NOT_FOUND");
+  const access = orderAccessCondition(ownerUserId, email);
+  const db = createDrizzleDb(database);
+  const selectOrder = () => db
+    .select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt })
+    .from(order)
+    .where(and(eq(order.orderNo, normalizedOrderNo), access))
+    .limit(1);
+  const [record] = await selectOrder();
+  if (!record) fail("ORDER_NOT_FOUND");
+  if (record.status === "CLOSED" && record.cancelledAt) return { orderNo: record.orderNo, cancelledAt: record.cancelledAt };
+  if (record.buyerClaimedPaidAt) fail("ORDER_CLAIMED_PAID_CANNOT_CANCEL");
+  if (!canBuyerCancelOrder(record)) fail("ORDER_NOT_CANCELLABLE");
+  const result = await closePendingOrder(database, record.id, {
+    buyerCancelled: true,
+    eventType: "BUYER_CANCELLED",
+    message: "买家取消了未付款订单，库存已释放",
+  });
+  if (!result.closed) {
+    // Lost a race (claim tapped, payment confirmed, or timeout close):
+    // report the current state instead of pretending the cancel worked.
+    const [current] = await selectOrder();
+    if (current?.status === "CLOSED" && current.cancelledAt) return { orderNo: current.orderNo, cancelledAt: current.cancelledAt };
+    if (current?.buyerClaimedPaidAt) fail("ORDER_CLAIMED_PAID_CANNOT_CANCEL");
+    fail("ORDER_NOT_CANCELLABLE");
+  }
+  invalidatePublicCatalogCache();
+  const [cancelled] = await selectOrder();
+  return { orderNo: record.orderNo, cancelledAt: cancelled?.cancelledAt ?? new Date() };
 }

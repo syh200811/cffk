@@ -22,7 +22,7 @@
             <p class="text-xs text-muted-foreground">{{ row.paymentProvider === 'MANUAL_QR' ? '订单码' : '订单号' }}</p>
             <p class="font-mono text-xl font-bold tracking-wide">{{ row.paymentProvider === 'MANUAL_QR' ? row.shortCode : row.orderNo }}</p>
           </div>
-          <Badge :variant="row.awaitingConfirmation || row.awaitingDelivery ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : row.awaitingDelivery ? '待发货' : statusLabel(row.status) }}</Badge>
+          <Badge :variant="row.awaitingConfirmation || row.awaitingDelivery ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : row.awaitingDelivery ? '待发货' : row.cancelledAt ? '已取消' : statusLabel(row.status) }}</Badge>
         </div>
         <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           <div class="col-span-2 min-w-0"><dt class="text-xs text-muted-foreground">商品</dt><dd class="truncate font-medium">{{ row.productName }}<span v-if="row.skuName" class="text-muted-foreground"> · {{ row.skuName }}</span></dd></div>
@@ -68,7 +68,7 @@
         <template #cell-paymentProviderName="{ row }"><span class="text-sm">{{ row.paymentProviderNameSnapshot || row.paymentProvider }}<span v-if="row.paymentChannel" class="text-xs text-muted-foreground"> · {{ paymentChannelLabel(row.paymentChannel) }}</span></span></template>
         <template #cell-amount="{ row }">{{ row.amount }}</template>
         <template #cell-delivery="{ row }"><Badge :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
-        <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation || row.awaitingDelivery ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : row.awaitingDelivery ? '待发货' : statusLabel(row.status) }}</Badge></template>
+        <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation || row.awaitingDelivery ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : row.awaitingDelivery ? '待发货' : row.cancelledAt ? '已取消' : statusLabel(row.status) }}</Badge></template>
         <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
         <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '去发货' }}</Button></div></template>
         <template #pagination><Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" /></template>
@@ -84,7 +84,7 @@
               <DialogDescription v-if="detail" class="mt-1 break-all font-mono text-xs">{{ detail.order.orderNo }}</DialogDescription>
             </div>
             <div v-if="detail" class="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
-              <Badge :variant="statusVariant(detail.order.status)">{{ statusLabel(detail.order.status) }}</Badge>
+              <Badge :variant="statusVariant(detail.order.status)">{{ detail.order.cancelledAt ? '已取消' : statusLabel(detail.order.status) }}</Badge>
               <Badge :variant="detail.order.paymentStatus === 'PAID' ? 'secondary' : 'outline'">{{ paymentLabel(detail.order.paymentStatus) }}</Badge>
               <Badge :variant="detail.order.deliveryStatus === 'FAILED' ? 'destructive' : detail.order.deliveryStatus === 'DELIVERED' ? 'secondary' : 'outline'">{{ deliveryLabel(detail.order.deliveryStatus) }}</Badge>
             </div>

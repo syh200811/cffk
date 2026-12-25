@@ -22,7 +22,11 @@
               <div v-if="payableAmount !== null"><dt class="text-xs text-muted-foreground">{{ messages.checkout.scanPayment }}</dt><dd class="mt-1 font-medium">{{ formatCnyMinor(payableAmount) }}</dd></div>
               <div><dt class="text-xs text-muted-foreground">{{ messages.checkout.paymentStatusLabel }}</dt><dd class="mt-1 font-medium">{{ paymentStatusLabel(order.paymentStatus) }}</dd></div>
             </dl>
-            <div v-if="order.paymentStatus === 'UNPAID'" class="grid justify-items-center gap-4 border-t pt-6 text-center">
+            <div v-if="order.cancelledAt" class="grid justify-items-center gap-4 border-t pt-6 text-center">
+              <Alert class="w-full text-left"><AlertTitle>{{ messages.checkout.cancel.cancelledTitle }}</AlertTitle><AlertDescription>{{ messages.checkout.cancel.cancelledDescription }}</AlertDescription></Alert>
+              <Button as-child size="lg" class="w-full max-w-72"><a href="/">{{ messages.checkout.cancel.backHome }}</a></Button>
+            </div>
+            <div v-else-if="order.paymentStatus === 'UNPAID' && order.status === 'PENDING'" class="grid justify-items-center gap-4 border-t pt-6 text-center">
               <template v-if="isManualQrOrder(order)">
                 <div v-if="payableAmount !== null" class="w-full rounded-xl border-2 border-primary/35 px-5 py-4 text-center shadow-sm" aria-live="polite">
                   <p class="mt-1 text-4xl font-bold tracking-tight text-primary sm:text-5xl">{{ formatCnyMinor(payableAmount) }}<CurrencyHint currency="CNY" /></p>
@@ -53,6 +57,19 @@
                 <p class="text-xs text-muted-foreground">{{ messages.checkout.autoRefreshNotice }}</p>
               </template>
               <p v-else class="text-sm text-muted-foreground">{{ messages.checkout.notQrPayment }}</p>
+              <div v-if="canCancel" class="grid w-full max-w-72 justify-items-center gap-2 border-t pt-4">
+                <p class="text-xs font-medium text-amber-600 dark:text-amber-400">{{ countdownLabel }}</p>
+                <template v-if="confirmingCancel">
+                  <p class="text-sm font-medium">{{ messages.checkout.cancel.confirmTitle }}</p>
+                  <div class="flex w-full gap-2">
+                    <Button variant="destructive" class="flex-1" :disabled="cancelling" @click="cancelOrder">{{ cancelling ? messages.checkout.cancel.cancelling : messages.checkout.cancel.confirm }}</Button>
+                    <Button variant="outline" class="flex-1" :disabled="cancelling" @click="confirmingCancel = false">{{ messages.checkout.cancel.keep }}</Button>
+                  </div>
+                </template>
+                <Button v-else variant="outline" class="w-full text-muted-foreground" @click="confirmingCancel = true">{{ messages.checkout.cancel.button }}</Button>
+                <p class="text-xs text-muted-foreground">{{ messages.checkout.cancel.hint }}</p>
+                <p v-if="cancelError" class="text-xs font-medium text-destructive">{{ cancelError }}</p>
+              </div>
             </div>
             <OrderProgress v-else-if="order.paymentStatus === 'PAID'" :order="order" />
             <Alert v-else><AlertTitle>{{ messages.checkout.closedTitle }}</AlertTitle><AlertDescription>{{ messages.checkout.closedDescription }}</AlertDescription></Alert>
@@ -88,7 +105,8 @@ import { getLocalOrderGroups, guestOrderQueryEmail } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
-import { onClaimOrderPaid, onQueryOrder, onResumeOrderPayment, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
+import { onCancelOrder, onClaimOrderPaid, onQueryOrder, onResumeOrderPayment, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
+import { canBuyerCancelOrder, orderAutoCloseRemainingMs } from "@/lib/order-state";
 import { startOrderLongPoll } from "@/lib/order-long-poll";
 import { usePageContext } from "vike-vue/usePageContext";
 
@@ -106,6 +124,20 @@ const copied = ref(false);
 const payableAmount = ref<number | null>(null);
 const error = ref<string | null>(null);
 const resuming = ref(false);
+const confirmingCancel = ref(false);
+const cancelling = ref(false);
+const cancelError = ref<string | null>(null);
+const nowMs = ref(Date.now());
+let countdownTimer: ReturnType<typeof setInterval> | undefined;
+const canCancel = computed(() => !!order.value && canBuyerCancelOrder(order.value));
+const countdownLabel = computed(() => {
+  if (!order.value) return "";
+  const remaining = orderAutoCloseRemainingMs(order.value.createdAt, nowMs.value);
+  if (remaining <= 0) return messages.value.checkout.cancel.autoClosing;
+  const totalSeconds = Math.ceil(remaining / 1000);
+  const time = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+  return t(messages.value.checkout.cancel.autoCloseIn, { time });
+});
 const orderHref = computed(() => `${pageContext.user ? "/account/order" : "/order"}${orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ""}`);
 let stopWatch: (() => void) | undefined;
 
@@ -114,9 +146,10 @@ onMounted(() => {
   const localGroupKey = Object.entries(getLocalOrderGroups()).find(([, orders]) => orders.some(item => item.orderNo === orderNo))?.[0];
   guestEmail.value = localGroupKey ? guestOrderQueryEmail(localGroupKey) : undefined;
   document.addEventListener("visibilitychange", onVisibilityChange);
+  countdownTimer = setInterval(() => { nowMs.value = Date.now(); }, 1000);
   void loadOrder();
 });
-onBeforeUnmount(() => { stopPolling(); document.removeEventListener("visibilitychange", onVisibilityChange); });
+onBeforeUnmount(() => { stopPolling(); if (countdownTimer) clearInterval(countdownTimer); document.removeEventListener("visibilitychange", onVisibilityChange); });
 
 function queryInput() { return { orderNo, ...(guestEmail.value ? { email: guestEmail.value } : {}) }; }
 async function loadOrder() {
@@ -152,7 +185,7 @@ function stopPolling() { stopWatch?.(); stopWatch = undefined; }
 function applyOrder(record: PublicOrder) {
   order.value = record;
   if (!shouldPollOrder(record)) stopPolling();
-  if (record.paymentStatus !== "UNPAID") { qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
+  if (record.paymentStatus !== "UNPAID" || record.status === "CLOSED") { qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
 }
 async function refreshOrder() {
   try {
@@ -183,6 +216,16 @@ async function claimPaid() {
     const result = await runTelefunc(() => onClaimOrderPaid(queryInput()), { notifyError: false });
     order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt }; startPolling();
   } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed); } finally { claiming.value = false; }
+}
+async function cancelOrder() {
+  if (!order.value || cancelling.value) return;
+  cancelling.value = true;
+  cancelError.value = null;
+  try {
+    const result = await runTelefunc(() => onCancelOrder(queryInput()), { notifyError: false });
+    confirmingCancel.value = false;
+    applyOrder({ ...order.value, status: "CLOSED", cancelledAt: result.cancelledAt });
+  } catch (cause) { cancelError.value = userErrorMessage(cause, messages.value.checkout.cancel.failed); void refreshOrder(); } finally { cancelling.value = false; }
 }
 function isPerpayQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY"; }
 </script>

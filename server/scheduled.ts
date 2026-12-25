@@ -8,8 +8,9 @@ import { reconcilePendingAlipayPayments } from "./payment/reconciliation-service
 import { processPendingSupplierOrders } from "./supplier/process";
 import { runSupplierMaintenance } from "./supplier/maintenance";
 import { pruneExpiredVerifications, pruneUnverifiedUsers, UNVERIFIED_USER_RETENTION_MS } from "./user/cleanup";
+import { ORDER_PAYMENT_TIMEOUT_MS } from "@/lib/order-state";
 
-export const ORDER_PAYMENT_TIMEOUT_MS = 30 * 60 * 1000;
+export { ORDER_PAYMENT_TIMEOUT_MS };
 export { UNVERIFIED_USER_RETENTION_MS };
 
 export async function runScheduledMaintenance(database: D1Database, runtime: Record<string, unknown>, now = new Date()) {
@@ -39,19 +40,10 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
       reportUnexpectedServerError("scheduled-payment-reconciliation", cause);
     }
 
-    const cutoff = new Date(now.getTime() - ORDER_PAYMENT_TIMEOUT_MS);
-    attemptedTasks += 2;
-    const [orderCleanupResult, automaticDeliveryResult] = await Promise.allSettled([
-      closeExpiredPendingOrders(database, cutoff, 100, reconciliation?.closeableOrderIds ?? []),
+    attemptedTasks += 1;
+    const [automaticDeliveryResult] = await Promise.allSettled([
       processPendingAutomaticDeliveries(database),
     ]);
-    if (orderCleanupResult.status === "fulfilled") {
-      orderCleanup = orderCleanupResult.value;
-    } else {
-      failedTasks += 1;
-      failures.push(`订单自动关闭: ${errorMessage(orderCleanupResult.reason)}`);
-      reportUnexpectedServerError("scheduled-order-auto-close", orderCleanupResult.reason, { cutoff: cutoff.toISOString() });
-    }
     if (automaticDeliveryResult.status === "fulfilled") {
       automaticDelivery = automaticDeliveryResult.value;
       if (automaticDelivery.failed > 0) failures.push(`自动发货失败: ${automaticDelivery.failed}`);
@@ -81,6 +73,22 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
       failedTasks += 1;
       failures.push(`未验证用户清理: ${errorMessage(cause)}`);
       reportUnexpectedServerError("scheduled-unverified-user-cleanup", cause);
+    }
+  }
+
+  // Unpaid orders auto-close after 5 minutes, so cleanup runs every minute
+  // (not just on the five-minute maintenance tick, which could delay closing
+  // to nearly 10 minutes). ALIPAY orders only close on minutes where the
+  // reconciliation above marked them closeable.
+  {
+    const cutoff = new Date(now.getTime() - ORDER_PAYMENT_TIMEOUT_MS);
+    attemptedTasks += 1;
+    try {
+      orderCleanup = await closeExpiredPendingOrders(database, cutoff, 100, reconciliation?.closeableOrderIds ?? []);
+    } catch (cause) {
+      failedTasks += 1;
+      failures.push(`订单自动关闭: ${errorMessage(cause)}`);
+      reportUnexpectedServerError("scheduled-order-auto-close", cause, { cutoff: cutoff.toISOString() });
     }
   }
 

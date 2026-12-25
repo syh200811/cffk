@@ -123,7 +123,7 @@ describe("manual QR order flow", () => {
     }
   });
 
-  test("claimed orders survive the 30-minute auto-close but close after 24h; unclaimed close normally", async () => {
+  test("claimed orders survive the 5-minute auto-close but close after 24h; unclaimed close normally", async () => {
     const f = fixture();
     try {
       const claimedOrder = await createManualQrOrder(f, "claimed@example.com");
@@ -135,7 +135,7 @@ describe("manual QR order flow", () => {
       f.context.sqlite.query("UPDATE `order` SET createdAt = ?").run(now - 2 * 60 * 60 * 1000);
       f.context.sqlite.query("UPDATE `order` SET buyerClaimedPaidAt = ? WHERE orderNo = ?").run(now - 60 * 60 * 1000, claimedOrder.orderNo);
 
-      const cutoff = new Date(now - 30 * 60 * 1000);
+      const cutoff = new Date(now - 5 * 60 * 1000);
       const result = await closeExpiredPendingOrders(f.context.database, cutoff);
       expect(result.closed).toBe(1);
       const rows = f.context.sqlite.query("SELECT orderNo, status FROM `order` ORDER BY id").all() as Array<{ orderNo: string; status: string }>;

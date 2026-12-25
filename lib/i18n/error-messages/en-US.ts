@@ -291,6 +291,8 @@ export const enUSErrorMessages: Record<string, string> = {
   ORDER_NOT_PAID: "The order is not paid yet and cannot be delivered.",
   ORDER_ID_INVALID: "Invalid order parameters.",
   ORDER_NOT_PAYABLE: "The order is in a state that cannot resume payment.",
+  ORDER_NOT_CANCELLABLE: "This order can no longer be cancelled.",
+  ORDER_CLAIMED_PAID_CANNOT_CANCEL: "You already declared payment, so this order cannot be cancelled here. Contact support to cancel.",
   ORDER_PAYMENT_EXCEPTION: "The order payment state is inconsistent. Verify the payment records first.",
   ORDER_ALREADY_DELIVERED: "The order is already delivered. No further action is needed.",
   ORDER_CANNOT_CLOSE: "The order is in a state that cannot be closed.",

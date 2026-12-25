@@ -291,6 +291,8 @@ export const zhTWErrorMessages: Record<string, string> = {
   ORDER_NOT_PAID: "訂單尚未付款，暫時無法出貨。",
   ORDER_ID_INVALID: "訂單參數無效。",
   ORDER_NOT_PAYABLE: "目前訂單狀態無法補付款。",
+  ORDER_NOT_CANCELLABLE: "目前訂單狀態無法取消。",
+  ORDER_CLAIMED_PAID_CANNOT_CANCEL: "你已聲明付款，不能自助取消；如需取消請聯繫售後群。",
   ORDER_PAYMENT_EXCEPTION: "訂單付款狀態異常，請先核對付款記錄。",
   ORDER_ALREADY_DELIVERED: "訂單已出貨，無需重複操作。",
   ORDER_CANNOT_CLOSE: "目前訂單狀態無法關閉。",

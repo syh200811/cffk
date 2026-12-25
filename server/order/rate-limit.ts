@@ -1,13 +1,13 @@
 import { appError } from "@/lib/app-error";
 
-export type OrderRequestAction = "QUERY" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID";
+export type OrderRequestAction = "QUERY" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID" | "CANCEL_ORDER";
 
 const WINDOW_MS = 60_000;
 const LIMITS = {
   // QUERY must cover 1s status polling on checkout/payment-result (60/min) plus
   // manual refreshes; order lookup still requires orderNo + matching email/account.
-  GUEST: { QUERY: 180, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5 },
-  ACCOUNT: { QUERY: 240, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20 },
+  GUEST: { QUERY: 180, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
+  ACCOUNT: { QUERY: 240, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
 } as const;
 
 function bytesToHex(bytes: Uint8Array) {

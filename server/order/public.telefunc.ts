@@ -6,7 +6,7 @@ import { appError } from "@/lib/app-error";
 import { formatMinor, isCurrencyCode } from "@/lib/money";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { enforceOrderRequestRateLimit } from "@/server/order/rate-limit";
-import { claimOrderPaid } from "@/server/order/service";
+import { cancelOrderByBuyer, claimOrderPaid } from "@/server/order/service";
 import { waitForOrderChange } from "@/server/order/long-poll";
 import { telefuncAction } from "@/server/telefunc-action";
 import { requireUser, type TelefuncContext } from "@/server/telefunc-context";
@@ -109,6 +109,22 @@ async function internalOnClaimOrderPaid(input: {
   return claimOrderPaid(context.env.DB, input.orderNo, userId, input.email);
 }
 
+async function internalOnCancelOrder(input: {
+  orderNo: string;
+  email?: string;
+}) {
+  const context = getContext<TelefuncContext>();
+  if (!context.env?.DB) appError("DATABASE_UNAVAILABLE");
+  const userId = context.user?.id ?? null;
+  await enforceOrderRequestRateLimit(context.env.DB, {
+    action: "CANCEL_ORDER",
+    userId,
+    clientIp: context.clientIp,
+  });
+
+  return cancelOrderByBuyer(context.env.DB, input.orderNo, userId, input.email);
+}
+
 async function internalOnWaitOrderChange(input: {
   orderNo: string;
   email?: string;
@@ -134,5 +150,6 @@ async function internalOnWaitOrderChange(input: {
 export const onWaitOrderChange = telefuncAction(internalOnWaitOrderChange);
 export const onListAccountOrders = telefuncAction(internalOnListAccountOrders);
 export const onClaimOrderPaid = telefuncAction(internalOnClaimOrderPaid);
+export const onCancelOrder = telefuncAction(internalOnCancelOrder);
 export const onResumeOrderPayment = telefuncAction(internalOnResumeOrderPayment);
 export const onQueryOrder = telefuncAction(internalOnQueryOrder);

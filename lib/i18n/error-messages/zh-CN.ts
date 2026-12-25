@@ -291,6 +291,8 @@ export const zhCNErrorMessages: Record<string, string> = {
   ORDER_NOT_PAID: "订单尚未支付，暂时不能发货。",
   ORDER_ID_INVALID: "订单参数无效。",
   ORDER_NOT_PAYABLE: "当前订单状态不能补单。",
+  ORDER_NOT_CANCELLABLE: "当前订单状态不能取消。",
+  ORDER_CLAIMED_PAID_CANNOT_CANCEL: "你已声明付款，不能自助取消；如需取消请联系售后群。",
   ORDER_PAYMENT_EXCEPTION: "订单支付状态异常，请先核对支付记录。",
   ORDER_ALREADY_DELIVERED: "订单已发货，无需重复操作。",
   ORDER_CANNOT_CLOSE: "当前订单状态不能关闭。",
