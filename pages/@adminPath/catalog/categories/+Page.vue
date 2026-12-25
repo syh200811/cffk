@@ -98,6 +98,7 @@ import { Switch } from "@/components/ui/switch";
 import { PlusIcon, RefreshCwIcon } from "@lucide/vue";
 import { slugify } from "@/lib/slugify";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onGetCatalogAdminData, onSaveCategory, onSetCategoryFeatured, onSetCategoryStatus } from "@/server/catalog/admin.telefunc";
 
 type Catalog = Awaited<ReturnType<typeof onGetCatalogAdminData>>;
@@ -118,7 +119,7 @@ const columns: AdminTableColumn<Category>[] = [
   { key: "status", label: "状态" },
   { key: "isFeatured", label: "推荐" },
 ];
-const categories = ref<Category[]>([]);
+const categories = ref<Category[]>(getAdminListCache<Category[]>("admin-categories") ?? []);
 const draftQuery = ref("");
 const draftStatusFilter = ref<"ALL" | "ACTIVE" | "DISABLED">("ALL");
 const query = ref("");
@@ -162,7 +163,7 @@ function search() { query.value = draftQuery.value; statusFilter.value = draftSt
 function resetFilters() { draftQuery.value = ""; draftStatusFilter.value = "ALL"; search(); }
 watch(pageSize, () => { currentPage.value = 1; });
 watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages; });
-async function loadCategories() { loading.value = true; loadError.value = null; try { categories.value = (await runTelefunc(() => onGetCatalogAdminData(), { notifyError: false })).categories; } catch (cause) { loadError.value = userErrorMessage(cause); } finally { loading.value = false; } }
+async function loadCategories() { loading.value = true; loadError.value = null; try { categories.value = (await runTelefunc(() => onGetCatalogAdminData(), { notifyError: false })).categories; setAdminListCache("admin-categories", categories.value); } catch (cause) { loadError.value = userErrorMessage(cause); } finally { loading.value = false; } }
 function isDefaultCategory(item: Category) { return item.slug === "default"; }
 function localeLabel(locale: EditorLocale) { return localeOptions.find((item) => item.value === locale)?.label ?? locale; }
 function setEditorLocale(next: unknown) {

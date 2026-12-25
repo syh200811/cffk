@@ -31,7 +31,7 @@
         </dl>
         <Button v-if="row.paymentStatus === 'UNPAID'" class="mt-4 h-12 w-full text-base font-semibold" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账并自动发货' : '补单' }}</Button>
         <div class="mt-2 flex gap-2">
-          <Button variant="outline" class="h-11 flex-1" @click="showDetail(row.id)">查看详情</Button>
+          <Button variant="outline" class="h-11 flex-1" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看详情</Button>
           <Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="outline" class="h-11 flex-1" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button>
           <Button v-if="row.status === 'PENDING'" variant="ghost" class="h-11 shrink-0 text-muted-foreground" @click="closeOrder(row.id)">关闭</Button>
         </div>
@@ -69,7 +69,7 @@
         <template #cell-delivery="{ row }"><Badge :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
         <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : statusLabel(row.status) }}</Badge></template>
         <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
-        <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button></div></template>
+        <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button></div></template>
         <template #pagination><Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" /></template>
       </AdminDataTable>
     </div>
@@ -300,7 +300,34 @@ const appliedFilters = ref({ query: "", status: "" as "" | Order["status"], deli
 const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: false });
 const dateRange = computed({ get: () => ({ start: filters.startDate, end: filters.endDate }), set: (value: { start: string; end: string }) => { filters.startDate = value.start; filters.endDate = value.end; } });
 async function loadOrders() { loading.value = true; try { const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(filters.query ? { query: filters.query } : {}), ...(filters.status ? { status: filters.status } : {}), ...(filters.deliveryStatus ? { deliveryStatus: filters.deliveryStatus } : {}), ...(filters.startDate ? { startDate: filters.startDate } : {}), ...(filters.endDate ? { endDate: filters.endDate } : {}), ...(filters.awaitingConfirmation ? { awaitingConfirmation: true } : {}) }), { errorMessage: "读取订单失败，请稍后重试。" }); orders.value = result.orders; total.value = result.total; if (!filters.query && !filters.status && !filters.awaitingConfirmation) setAdminListCache("admin-orders", { orders: result.orders, total: result.total }); page.value = result.page; selectedIds.value = []; appliedFilters.value = { query: filters.query, status: filters.status, deliveryStatus: filters.deliveryStatus, startDate: filters.startDate, endDate: filters.endDate, awaitingConfirmation: filters.awaitingConfirmation }; } finally { loading.value = false; } }
-async function showDetail(orderId: number) { detail.value = await runTelefunc(() => onGetAdminOrderDetail({ orderId }), { errorMessage: "读取订单详情失败，请稍后重试。" }); detailOpen.value = true; }
+const detailCache = new Map<number, { value: Detail; at: number }>();
+const detailInFlight = new Map<number, Promise<Detail>>();
+function fetchDetail(orderId: number): Promise<Detail> {
+  const pending = detailInFlight.get(orderId);
+  if (pending) return pending;
+  const request = runTelefunc(() => onGetAdminOrderDetail({ orderId }), { errorMessage: "读取订单详情失败，请稍后重试。" })
+    .then((value) => { detailCache.set(orderId, { value, at: Date.now() }); return value; })
+    .finally(() => detailInFlight.delete(orderId));
+  detailInFlight.set(orderId, request);
+  return request;
+}
+function prefetchDetail(orderId: number) {
+  const cached = detailCache.get(orderId);
+  if (cached && Date.now() - cached.at < 8_000) return;
+  void fetchDetail(orderId).catch(() => undefined);
+}
+async function showDetail(orderId: number) {
+  const cached = detailCache.get(orderId);
+  if (cached && Date.now() - cached.at < 8_000) {
+    detail.value = cached.value;
+    detailOpen.value = true;
+    // Refresh in background; confirm-arrival revalidates server-side anyway.
+    void fetchDetail(orderId).then((value) => { if (detailOpen.value && detail.value?.order.id === orderId) detail.value = value; }).catch(() => undefined);
+    return;
+  }
+  detail.value = await fetchDetail(orderId);
+  detailOpen.value = true;
+}
 async function closeOrder(orderId: number) { try { await runTelefunc(() => onCloseAdminOrder({ orderId }), { successMessage: "订单已关闭，已释放预占资源。" }); await loadOrders(); if (detail.value?.order.id === orderId) await showDetail(orderId); } catch { /* runTelefunc already displayed the error toast. */ } }
 function openReplenish(order: Order) { if (replenishingOrderId.value !== null) return; replenishTarget.value = order; replenishDialogOpen.value = true; }
 async function confirmReplenish() { const target = replenishTarget.value; if (!target || replenishingOrderId.value !== null) return; replenishingOrderId.value = target.id; try { await runTelefunc(() => onReplenishAdminOrder({ orderId: target.id }), { successMessage: target.paymentProvider === 'MANUAL_QR' ? "已确认到账，订单已自动发货。" : "补单成功，订单已按支付成功处理。" }); replenishDialogOpen.value = false; await loadOrders(); if (detail.value?.order.id === target.id) await showDetail(target.id); } catch { /* runTelefunc already displayed the error toast. */ } finally { replenishingOrderId.value = null; replenishTarget.value = null; } }

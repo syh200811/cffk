@@ -72,16 +72,33 @@ function buildProvider(record: PaymentProviderRecord): EnabledPaymentProvider | 
   };
 }
 
-export async function getEnabledPaymentProviders(database: D1Database): Promise<PublicPaymentProvider[]> {
-  const db = createDrizzleDb(database);
-  const records = await db
-    .select()
-    .from(paymentProvider)
-    .where(eq(paymentProvider.isEnabled, true))
-    .orderBy(asc(paymentProvider.sort), asc(paymentProvider.id));
+// Display-only list for the product page; checkout revalidates the chosen
+// provider server-side, so a short isolate cache cannot let a disabled
+// provider take money. Production only, like the catalog cache.
+const PROVIDERS_CACHE_TTL_MS = 15_000;
+let providersCache: { database: D1Database; value: PublicPaymentProvider[]; expiresAt: number } | null = null;
 
-  const currency = storeCurrency(await getSiteSettings(database));
-  return records.flatMap((record) => {
+export function invalidateEnabledPaymentProvidersCache() {
+  providersCache = null;
+}
+
+export async function getEnabledPaymentProviders(database: D1Database): Promise<PublicPaymentProvider[]> {
+  const cacheEnabled = import.meta.env?.PROD === true;
+  if (cacheEnabled && providersCache && providersCache.database === database && providersCache.expiresAt > Date.now()) {
+    return providersCache.value;
+  }
+  const db = createDrizzleDb(database);
+  const [records, settings] = await Promise.all([
+    db
+      .select()
+      .from(paymentProvider)
+      .where(eq(paymentProvider.isEnabled, true))
+      .orderBy(asc(paymentProvider.sort), asc(paymentProvider.id)),
+    getSiteSettings(database),
+  ]);
+
+  const currency = storeCurrency(settings);
+  const result = records.flatMap((record) => {
     const built = buildProvider(record);
     if (!built || built.configStatus !== "valid") return [];
     try {
@@ -99,6 +116,8 @@ export async function getEnabledPaymentProviders(database: D1Database): Promise<
       configStatus: built.configStatus,
     }];
   });
+  if (cacheEnabled) providersCache = { database, value: result, expiresAt: Date.now() + PROVIDERS_CACHE_TTL_MS };
+  return result;
 }
 
 export async function getPaymentProviderById(database: D1Database, id: number): Promise<EnabledPaymentProvider | null> {

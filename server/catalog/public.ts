@@ -145,11 +145,24 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
     .limit(1);
   if (!item) return null;
 
-  const skuRows = await db.select({ id: productSku.id, name: productSku.name, price: productSku.price, originalPrice: productSku.originalPrice, wholesalePricingJson: productSku.wholesalePricingJson, fulfillmentSource: productSku.fulfillmentSource, deliveryType: productSku.deliveryType, physicalStock: productSku.physicalStock, minBuy: productSku.minBuy, maxBuy: productSku.maxBuy, translationsJson: productSku.translationsJson }).from(productSku).where(and(eq(productSku.productId, item.id), eq(productSku.status, "ACTIVE"))).orderBy(asc(productSku.sort), asc(productSku.id));
-  const site = await getSiteSettings(database);
+  // Everything below only needs `item`, so run it concurrently instead of
+  // serial D1 round-trips (this was the product page TTFB).
+  const [skuRows, site, soldCountMap, parentCategory] = await Promise.all([
+    db.select({ id: productSku.id, name: productSku.name, price: productSku.price, originalPrice: productSku.originalPrice, wholesalePricingJson: productSku.wholesalePricingJson, fulfillmentSource: productSku.fulfillmentSource, deliveryType: productSku.deliveryType, physicalStock: productSku.physicalStock, minBuy: productSku.minBuy, maxBuy: productSku.maxBuy, translationsJson: productSku.translationsJson }).from(productSku).where(and(eq(productSku.productId, item.id), eq(productSku.status, "ACTIVE"))).orderBy(asc(productSku.sort), asc(productSku.id)),
+    getSiteSettings(database),
+    item.showSoldCount === true ? getSoldCountsByProductIds(db, [item.id]) : Promise.resolve(new Map<number, number>()),
+    item.categoryParentId !== null
+      ? db.select({ id: category.id, name: category.name, slug: category.slug, translationsJson: category.translationsJson }).from(category).where(and(eq(category.id, item.categoryParentId), eq(category.status, "ACTIVE"))).limit(1).then((rows) => rows[0] ?? null)
+      : Promise.resolve(null),
+  ]);
   const currency = storeCurrency(site);
   const exchangeRate = storeExchangeRate(site);
-  const skus = await Promise.all(skuRows.map(async (sku) => {
+  const cardSkuIds = skuRows.filter((sku) => sku.deliveryType === "CARD_AUTO").map((sku) => sku.id);
+  const cardStockRows = cardSkuIds.length
+    ? await db.select({ productSkuId: card.productSkuId, availableStock: sql<number>`count(*)` }).from(card).where(and(inArray(card.productSkuId, cardSkuIds), eq(card.status, "UNUSED"))).groupBy(card.productSkuId)
+    : [];
+  const cardStockBySkuId = new Map(cardStockRows.map((row) => [row.productSkuId, row.availableStock]));
+  const skus = skuRows.map((sku) => {
     const isSupplierSku = sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER";
     const priceMinor = convertFromBaseMinor(sku.price, currency, exchangeRate);
     const originalPriceMinor = !isSupplierSku && sku.originalPrice !== null
@@ -180,14 +193,14 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
       physicalStock: sku.physicalStock,
       minBuy: sku.minBuy,
       maxBuy: sku.maxBuy,
-      availableStock: sku.deliveryType === "CARD_AUTO" ? await countAvailableCardStockBySku(db, sku.id) : sku.deliveryType === "SUPPLIER" ? null : sku.physicalStock,
+      availableStock: sku.deliveryType === "CARD_AUTO" ? cardStockBySkuId.get(sku.id) ?? 0 : sku.deliveryType === "SUPPLIER" ? null : sku.physicalStock,
     };
-  }));
+  });
   const primary = skus[0];
   if (!primary) return null;
   const isSupplierProduct = skuRows.every((sku) => sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER");
   const soldCount = !isSupplierProduct && item.showSoldCount === true
-    ? ((await getSoldCountsByProductIds(db, [item.id])).get(item.id) ?? 0)
+    ? (soldCountMap.get(item.id) ?? 0)
     : null;
   const customFields = primary.deliveryType === "SUPPLIER" ? [] : parseCustomFieldConfig(item.customFieldsJson);
   const translations = readContentTranslations(item.translationsJson, PRODUCT_TRANSLATION_FIELDS);
@@ -201,16 +214,7 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
   const categoryTrail: PublicCategoryCrumb[] = [];
   if (item.categoryId !== null && item.categoryName !== null && item.categorySlug && item.categorySlug !== "default") {
     if (item.categoryParentId !== null) {
-      const [parent] = await db
-        .select({
-          id: category.id,
-          name: category.name,
-          slug: category.slug,
-          translationsJson: category.translationsJson,
-        })
-        .from(category)
-        .where(and(eq(category.id, item.categoryParentId), eq(category.status, "ACTIVE")))
-        .limit(1);
+      const parent = parentCategory;
       if (parent && parent.slug !== "default") {
         categoryTrail.push({
           id: parent.id,
@@ -255,11 +259,6 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
     maxBuy: primary.maxBuy,
     skus,
   };
-}
-
-async function countAvailableCardStockBySku(db: ReturnType<typeof createDrizzleDb>, skuId: number) {
-  const [result] = await db.select({ count: sql<number>`count(*)` }).from(card).where(and(eq(card.productSkuId, skuId), eq(card.status, "UNUSED")));
-  return result?.count ?? 0;
 }
 
 // Short isolate cache: homepage TTFB was dominated by repeated catalog

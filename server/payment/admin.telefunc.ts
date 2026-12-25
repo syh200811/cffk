@@ -8,6 +8,7 @@ import { mergeJsonFormValues, redactJsonFormValues, type JsonFormSubmitValues, t
 import { normalizeContentTranslations, readContentTranslations, type ContentTranslations } from "@/lib/content-translations";
 import { getPaymentUrlDefaults, getPaymentUrlPaths, getProviderDefinition, paymentProviderDefinitions, parseProviderConfig, type PaymentProviderKind } from "./registry";
 import { paymentRepository } from "./repository";
+import { invalidateEnabledPaymentProvidersCache } from "./config";
 
 function now() {
   return new Date();
@@ -340,10 +341,10 @@ async function clearPaymentLogs() {
 export const onGetPaymentProviders = telefuncAction(internalOnGetPaymentProviders);
 export const onGetPaymentProviderDefinitions = telefuncAction(internalOnGetPaymentProviderDefinitions);
 export const onGetPaymentProviderForm = telefuncAction(internalOnGetPaymentProviderForm);
-export const onCreatePaymentProvider = telefuncAction(createPaymentProvider);
-export const onUpdatePaymentProvider = telefuncAction(updatePaymentProvider);
-export const onDuplicatePaymentProvider = telefuncAction(duplicatePaymentProvider);
-export const onSetPaymentProviderEnabled = telefuncAction(setPaymentProviderEnabled);
-export const onDeletePaymentProvider = telefuncAction(deletePaymentProvider);
+export const onCreatePaymentProvider = telefuncAction(async (...args: Parameters<typeof createPaymentProvider>) => { const result = await createPaymentProvider(...args); invalidateEnabledPaymentProvidersCache(); return result; });
+export const onUpdatePaymentProvider = telefuncAction(async (...args: Parameters<typeof updatePaymentProvider>) => { const result = await updatePaymentProvider(...args); invalidateEnabledPaymentProvidersCache(); return result; });
+export const onDuplicatePaymentProvider = telefuncAction(async (...args: Parameters<typeof duplicatePaymentProvider>) => { const result = await duplicatePaymentProvider(...args); invalidateEnabledPaymentProvidersCache(); return result; });
+export const onSetPaymentProviderEnabled = telefuncAction(async (...args: Parameters<typeof setPaymentProviderEnabled>) => { const result = await setPaymentProviderEnabled(...args); invalidateEnabledPaymentProvidersCache(); return result; });
+export const onDeletePaymentProvider = telefuncAction(async (...args: Parameters<typeof deletePaymentProvider>) => { const result = await deletePaymentProvider(...args); invalidateEnabledPaymentProvidersCache(); return result; });
 export const onGetPaymentLogs = telefuncAction(internalOnGetPaymentLogs);
 export const onClearPaymentLogs = telefuncAction(clearPaymentLogs);

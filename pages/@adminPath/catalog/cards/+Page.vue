@@ -15,6 +15,7 @@ import Pagination from "@/components/ui/pagination/Pagination.vue";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { formatDateInTimezone, useSiteTimezone } from "@/lib/site-timezone";
 import {
   onCreateCard,
@@ -39,7 +40,7 @@ const columns: AdminTableColumn<CardRow>[] = [
   { key: "createdAt", label: "创建时间", class: "whitespace-nowrap text-xs" },
 ];
 
-const data = reactive<CardData>({
+const data = reactive<CardData>(getAdminListCache<CardData>("admin-cards") ?? {
   items: [], total: 0, page: 1, pageSize: 10, products: [], overview: { total: 0, available: 0, sold: 0 },
 });
 const filters = reactive({
@@ -83,6 +84,7 @@ async function loadCards() {
       pageSize: pageSize.value,
     }));
     Object.assign(data, result);
+    if (!filters.productId && !filters.status && !filters.batchNo && page.value === 1) setAdminListCache("admin-cards", { ...result });
   } catch {
     // runTelefunc has already displayed the normalized error toast.
   } finally {

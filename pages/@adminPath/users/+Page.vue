@@ -127,6 +127,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import Pagination from "@/components/ui/pagination/Pagination.vue";
 import { formatDateInTimezone, useSiteTimezone } from "@/lib/site-timezone";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onCleanupUnverifiedUsers, onCreateAdminUser, onDeleteAdminUser, onGetAdminUsers, onSetAdminUserDisabled, onUpdateAdminUser } from "@/server/user/admin.telefunc";
 
 type User = Awaited<ReturnType<typeof onGetAdminUsers>>["users"][number];
@@ -148,7 +149,8 @@ const columns: AdminTableColumn<User>[] = [
   { key: "name", label: "昵称" }, { key: "email", label: "邮箱" }, { key: "status", label: "状态" }, { key: "emailVerified", label: "邮箱验证" }, { key: "twoFactorEnabled", label: "双因素认证" }, { key: "createdAt", label: "注册时间" },
 ];
 const timezone = useSiteTimezone();
-const users = ref<User[]>([]); const query = ref(""); const verificationFilter = ref<"all" | "verified" | "unverified">("all"); const page = ref(1); const pageSize = ref(10); const total = ref(0); const unverifiedCount = ref(0); const loading = ref(false);
+const cachedUsers = getAdminListCache<{ users: User[]; total: number; unverifiedCount: number }>("admin-users");
+const users = ref<User[]>(cachedUsers?.users ?? []); const query = ref(""); const verificationFilter = ref<"all" | "verified" | "unverified">("all"); const page = ref(1); const pageSize = ref(10); const total = ref(cachedUsers?.total ?? 0); const unverifiedCount = ref(cachedUsers?.unverifiedCount ?? 0); const loading = ref(false);
 type FormRef<T> = { resetForm: (state?: { values?: T }) => void };
 const createDialogOpen = ref(false); const creating = ref(false); const editDialogOpen = ref(false); const editing = ref(false); const editTarget = ref<User | null>(null); const changingUserId = ref<string | null>(null); const statusDialogOpen = ref(false); const statusTarget = ref<User | null>(null);
 const deleteDialogOpen = ref(false); const deleteTarget = ref<User | null>(null); const deletingUserId = ref<string | null>(null);
@@ -169,6 +171,7 @@ async function loadUsers() {
     total.value = result.total;
     unverifiedCount.value = result.unverifiedCount;
     page.value = result.page;
+    if (!query.value.trim() && verificationFilter.value === "all" && result.page === 1) setAdminListCache("admin-users", { users: result.users, total: result.total, unverifiedCount: result.unverifiedCount });
   } catch { /* runTelefunc owns feedback */ } finally { loading.value = false; }
 }
 function openCreateDialog() { createFormRef.value?.resetForm({ values: emptyCreateUserForm }); createDialogOpen.value = true; }

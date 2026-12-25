@@ -1,52 +1,210 @@
 // Warm the browser HTTP cache with the pageContext JSON Vike fetches on
-// client-side navigation, so tapping a link does not wait on the server.
-// The server marks those responses `private, max-age=8` (see hono.ts),
-// which bounds staleness; checkout/payment pages are never prefetched.
-const SKIP_PREFIXES = ["/checkout", "/payment-result", "/api/", "/assets/"];
-const warmedAt = new Map<string, number>();
+// client-side navigation, so tapping ANY same-origin link (storefront
+// product cards, categories, footer, order lookup, login; admin sidebar,
+// bottom nav, edit/detail entries) does not wait on the server. The server
+// marks those responses `private, max-age=8` (see hono.ts), which bounds
+// staleness. Vike's own staticAssets viewport prefetch warms the JS chunks;
+// this module warms the data.
+//
+// Throttling: viewport links are queued and fetched only while the browser
+// is idle, with a small concurrency cap. Save-Data / 2G disables idle
+// prefetch entirely (pointerdown still warms the one link being tapped),
+// 3G drops to a single concurrent fetch.
+const SKIP_PREFIXES = [
+  "/checkout",
+  "/payment-result",
+  "/api/",
+  "/assets/",
+  "/auth/",
+  "/logout",
+  "/sign-out",
+  "/setup",
+];
+const SKIP_SEGMENTS = ["/logout", "/sign-out", "/download", "/export"];
+const SENSITIVE_PARAMS = ["token", "code", "secret", "password", "otp", "signature", "sign"];
 const WARM_TTL_MS = 8_000;
+
+const warmedAt = new Map<string, number>();
+const inFlight = new Set<string>();
+const queue: string[] = [];
+const queued = new Set<string>();
+let idleScheduled = false;
+
+type ConnectionInfo = { saveData?: boolean; effectiveType?: string };
+
+function connection(): ConnectionInfo {
+  return (navigator as Navigator & { connection?: ConnectionInfo }).connection ?? {};
+}
+
+/** Idle (viewport) prefetch allowed at all? Pointer prefetch always is. */
+function idlePrefetchAllowed(): boolean {
+  const conn = connection();
+  if (conn.saveData) return false;
+  if (conn.effectiveType === "slow-2g" || conn.effectiveType === "2g") return false;
+  return true;
+}
+
+function concurrencyCap(): number {
+  return connection().effectiveType === "3g" ? 1 : 2;
+}
 
 export function pageContextUrl(pathname: string): string {
   const clean = pathname === "/" ? "/index" : pathname.replace(/\/$/, "");
   return `${clean}/index.pageContext.json`.replace("/index/index.", "/index.");
 }
 
-function shouldWarm(url: URL): boolean {
+function shouldWarm(url: URL, anchor?: HTMLAnchorElement | null): boolean {
   if (url.origin !== window.location.origin) return false;
-  if (url.pathname === window.location.pathname) return false;
+  if (url.pathname === window.location.pathname && !url.search) return false;
+  if (anchor) {
+    if (anchor.target && anchor.target !== "_self") return false;
+    if (anchor.hasAttribute("download")) return false;
+    const rel = anchor.rel?.toLowerCase() ?? "";
+    if (rel.includes("external") || rel.includes("nofollow")) return false;
+  }
   if (SKIP_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return false;
-  if (/\.(png|jpe?g|webp|svg|ico|css|js|json|txt|xml|pdf|zip)$/i.test(url.pathname)) return false;
-  const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
-  if (nav.connection?.saveData) return false;
+  if (SKIP_SEGMENTS.some((segment) => url.pathname.includes(segment))) return false;
+  if (/\.(png|jpe?g|webp|svg|ico|css|js|json|txt|xml|pdf|zip|csv|xlsx?)$/i.test(url.pathname)) return false;
+  for (const param of SENSITIVE_PARAMS) {
+    if (url.searchParams.has(param)) return false;
+  }
   return true;
 }
 
-export function warmPageContext(href: string) {
-  let url: URL;
+function parseHref(href: string): URL | null {
   try {
-    url = new URL(href, window.location.href);
+    return new URL(href, window.location.href);
   } catch {
-    return;
+    return null;
   }
-  if (!shouldWarm(url)) return;
-  const key = url.pathname;
-  const last = warmedAt.get(key) ?? 0;
-  if (Date.now() - last < WARM_TTL_MS) return;
-  warmedAt.set(key, Date.now());
-  void fetch(pageContextUrl(url.pathname), { credentials: "same-origin" }).catch(() => {
-    warmedAt.delete(key);
-  });
 }
 
-export function warmVisibleNavLinks() {
-  const anchors = [...document.querySelectorAll<HTMLAnchorElement>("nav a[href], header a[href], footer a[href]")];
-  const seen = new Set<string>();
-  let count = 0;
-  for (const anchor of anchors) {
-    const href = anchor.getAttribute("href");
-    if (!href || seen.has(href)) continue;
-    seen.add(href);
-    if (count++ >= 10) break;
-    window.setTimeout(() => warmPageContext(href), count * 120);
+function fetchWarm(key: string) {
+  inFlight.add(key);
+  void fetch(pageContextUrl(key), { credentials: "same-origin" })
+    .catch(() => {
+      warmedAt.delete(key);
+    })
+    .finally(() => {
+      inFlight.delete(key);
+      pumpQueue();
+    });
+}
+
+function pumpQueue() {
+  while (queue.length > 0 && inFlight.size < concurrencyCap()) {
+    const key = queue.shift()!;
+    queued.delete(key);
+    if (Date.now() - (warmedAt.get(key) ?? 0) < WARM_TTL_MS) continue;
+    warmedAt.set(key, Date.now());
+    fetchWarm(key);
   }
+}
+
+function scheduleIdlePump() {
+  if (idleScheduled) return;
+  idleScheduled = true;
+  const run = () => {
+    idleScheduled = false;
+    if (!document.hidden) pumpQueue();
+  };
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+  if (idle) idle(run, { timeout: 2_000 });
+  else window.setTimeout(run, 300);
+}
+
+/** Queue a link for idle prefetch (viewport entry). */
+export function queueWarmPageContext(href: string, anchor?: HTMLAnchorElement | null) {
+  if (!idlePrefetchAllowed()) return;
+  const url = parseHref(href);
+  if (!url || !shouldWarm(url, anchor)) return;
+  const key = url.pathname;
+  if (inFlight.has(key) || queued.has(key)) return;
+  if (Date.now() - (warmedAt.get(key) ?? 0) < WARM_TTL_MS) return;
+  queue.push(key);
+  queued.add(key);
+  scheduleIdlePump();
+}
+
+/** Warm immediately: pointerdown / hover / focus on the link being used. */
+export function warmPageContext(href: string, anchor?: HTMLAnchorElement | null) {
+  const url = parseHref(href);
+  if (!url || !shouldWarm(url, anchor)) return;
+  const key = url.pathname;
+  if (inFlight.has(key)) return;
+  if (Date.now() - (warmedAt.get(key) ?? 0) < WARM_TTL_MS) return;
+  warmedAt.set(key, Date.now());
+  fetchWarm(key);
+}
+
+let observer: IntersectionObserver | null = null;
+let mutationObserver: MutationObserver | null = null;
+const observed = new WeakSet<HTMLAnchorElement>();
+
+function observeAnchor(anchor: HTMLAnchorElement) {
+  if (!observer || observed.has(anchor)) return;
+  observed.add(anchor);
+  observer.observe(anchor);
+}
+
+function scanAnchors(root: ParentNode) {
+  root.querySelectorAll<HTMLAnchorElement>("a[href]").forEach(observeAnchor);
+}
+
+/**
+ * Start watching every same-origin link on the page: links entering the
+ * viewport are queued for idle prefetch, and links added later (admin
+ * lists render after their data loads) are picked up via MutationObserver.
+ * Returns a stop function.
+ */
+export function startLinkPrefetch(): () => void {
+  if (typeof window === "undefined" || observer) return () => {};
+  if ("IntersectionObserver" in window) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const anchor = entry.target as HTMLAnchorElement;
+          observer?.unobserve(anchor);
+          const href = anchor.getAttribute("href");
+          if (href) queueWarmPageContext(href, anchor);
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    scanAnchors(document);
+    mutationObserver = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        mutation.addedNodes.forEach((node) => {
+          if (node instanceof HTMLAnchorElement) observeAnchor(node);
+          else if (node instanceof HTMLElement) scanAnchors(node);
+        });
+      }
+    });
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+  }
+  return stopLinkPrefetch;
+}
+
+export function stopLinkPrefetch() {
+  observer?.disconnect();
+  mutationObserver?.disconnect();
+  observer = null;
+  mutationObserver = null;
+  queue.length = 0;
+  queued.clear();
+}
+
+/** Re-scan after client-side navigation (new page, new links). */
+export function refreshLinkPrefetch() {
+  if (!observer) return;
+  scanAnchors(document);
+}
+
+/** Back-compat: queue every link on the page for idle prefetch. */
+export function warmVisibleNavLinks() {
+  document.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((anchor) => {
+    const href = anchor.getAttribute("href");
+    if (href) queueWarmPageContext(href, anchor);
+  });
 }

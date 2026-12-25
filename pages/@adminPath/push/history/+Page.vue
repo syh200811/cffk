@@ -110,6 +110,7 @@ import Pagination from "@/components/ui/pagination/Pagination.vue";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onClearPushLogs, onDeleteQueuedPush, onGetPushLogs, onRetryPushLog, onSendQueuedPush } from "@/server/push/admin.telefunc";
 import type { PushScene } from "@/server/push/types";
 import { dateBoundaryInTimezone, formatDateInTimezone, useSiteTimezone } from "@/lib/site-timezone";
@@ -125,8 +126,9 @@ const columns: AdminTableColumn<PushLog>[] = [
 const queueColumns: AdminTableColumn<QueuedEvent>[] = [
   { key: "availableAt", label: "可发送时间" }, { key: "messageType", label: "类型" }, { key: "scene", label: "场景" }, { key: "orderNo", label: "订单号" }, { key: "recipient", label: "客户邮箱" }, { key: "status", label: "状态" }, { key: "result", label: "说明" },
 ];
-const logs = ref<PushLog[]>([]);
-const queued = ref<QueuedEvent[]>([]);
+const cachedHistory = getAdminListCache<{ logs: PushLog[]; queued: QueuedEvent[]; total: number }>("admin-push-history");
+const logs = ref<PushLog[]>(cachedHistory?.logs ?? []);
+const queued = ref<QueuedEvent[]>(cachedHistory?.queued ?? []);
 const channel = ref<"ALL" | "EMAIL" | "WECHAT" | "TELEGRAM">("ALL");
 const messageType = ref<"ALL" | "NORMAL" | "ADMIN">("ALL");
 const sceneOptions: Array<{ value: PushScene; label: string }> = [
@@ -143,7 +145,7 @@ const scene = ref<"ALL" | PushScene>("ALL");
 const status = ref<"ALL" | "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | "SKIPPED" | "EXHAUSTED">("ALL");
 const page = ref(1);
 const pageSize = ref(10);
-const total = ref(0);
+const total = ref(cachedHistory?.total ?? 0);
 
 const orderNo = ref("");
 const dateRange = ref({ start: "", end: "" });
@@ -166,6 +168,7 @@ async function loadLogs() {
     queued.value = result.queued;
     total.value = result.total;
     page.value = result.page;
+    if (!hasActiveFilters.value && result.page === 1) setAdminListCache("admin-push-history", { logs: result.logs, queued: result.queued, total: result.total });
   } catch (cause) { error.value = userErrorMessage(cause); } finally { loading.value = false; }
 }
 async function retryLog(id: number) {

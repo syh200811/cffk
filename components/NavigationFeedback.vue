@@ -10,7 +10,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
-import { warmPageContext, warmVisibleNavLinks } from "@/lib/navigation-prefetch";
+import { refreshLinkPrefetch, startLinkPrefetch, stopLinkPrefetch, warmPageContext } from "@/lib/navigation-prefetch";
 
 const pageContext = usePageContext();
 const visible = ref(false);
@@ -55,7 +55,7 @@ function isPlainSameOriginNav(anchor: HTMLAnchorElement): boolean {
 
 function onPointerDown(event: Event) {
   const anchor = anchorFromEvent(event);
-  if (anchor && isPlainSameOriginNav(anchor)) warmPageContext(anchor.href);
+  if (anchor && isPlainSameOriginNav(anchor)) warmPageContext(anchor.href, anchor);
 }
 
 function onClick(event: MouseEvent) {
@@ -65,9 +65,9 @@ function onClick(event: MouseEvent) {
 }
 
 function scheduleWarm() {
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
-  if (idle) idle(() => warmVisibleNavLinks(), { timeout: 1200 });
-  else window.setTimeout(warmVisibleNavLinks, 600);
+  // New page rendered: register its links for viewport prefetch. The
+  // MutationObserver also catches links rendered after data loads.
+  window.setTimeout(refreshLinkPrefetch, 50);
 }
 
 watch(
@@ -82,14 +82,17 @@ onMounted(() => {
   document.addEventListener("pointerdown", onPointerDown, { passive: true, capture: true });
   document.addEventListener("mouseover", onPointerDown, { passive: true, capture: true });
   document.addEventListener("click", onClick, { capture: true });
+  document.addEventListener("focusin", onPointerDown, { capture: true });
   window.addEventListener("popstate", start);
-  scheduleWarm();
+  startLinkPrefetch();
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onPointerDown, { capture: true });
   document.removeEventListener("mouseover", onPointerDown, { capture: true });
   document.removeEventListener("click", onClick, { capture: true });
+  document.removeEventListener("focusin", onPointerDown, { capture: true });
   window.removeEventListener("popstate", start);
+  stopLinkPrefetch();
 });
 </script>

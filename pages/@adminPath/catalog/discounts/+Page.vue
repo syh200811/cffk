@@ -61,6 +61,7 @@ import { formatDateInTimezone, formatDateTimeInputInTimezone, useSiteTimezone } 
 import { convertFromBaseMinor, formatMinor, type CurrencyCode } from "@/lib/money";
 import { parseAmountToCents } from "@/lib/payment-utils";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onGetDiscountCodes, onGetDiscountCurrency, onGetDiscountProductOptions, onSaveDiscountCode, onSetDiscountCodeStatus } from "@/server/discount/admin.telefunc";
 
 type Discount = Awaited<ReturnType<typeof onGetDiscountCodes>>[number];
@@ -69,7 +70,7 @@ type Form = { id?: number; code: string; type: "FIXED" | "PERCENT"; value: strin
 const columns: AdminTableColumn<Discount>[] = [
   { key: "code", label: "优惠券" }, { key: "rule", label: "规则" }, { key: "minAmount", label: "最低金额" }, { key: "scope", label: "适用范围" }, { key: "usedCount", label: "已用次数" }, { key: "reservedCount", label: "预占次数" }, { key: "maxUses", label: "使用上限" }, { key: "expires", label: "有效期" },
 ];
-const discounts = ref<Discount[]>([]);
+const discounts = ref<Discount[]>(getAdminListCache<Discount[]>("admin-discounts") ?? []);
 const products = ref<ProductOption[]>([]);
 const selectedProducts = ref<ProductOption[]>([]);
 const loading = ref(false);
@@ -99,7 +100,7 @@ function search() { query.value = draftQuery.value; statusFilter.value = draftSt
 function resetFilters() { draftQuery.value = ""; draftStatusFilter.value = "ALL"; search(); }
 watch(pageSize, () => { currentPage.value = 1; });
 watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages; });
-async function loadDiscounts() { loading.value = true; error.value = null; try { const [discountResult, productResult] = await Promise.all([runTelefunc(() => onGetDiscountCodes(), { notifyError: false }), runTelefunc(() => onGetDiscountProductOptions(), { notifyError: false })]); discounts.value = discountResult; products.value = productResult; } catch (cause) { error.value = userErrorMessage(cause); } finally { loading.value = false; } }
+async function loadDiscounts() { loading.value = true; error.value = null; try { const [discountResult, productResult] = await Promise.all([runTelefunc(() => onGetDiscountCodes(), { notifyError: false }), runTelefunc(() => onGetDiscountProductOptions(), { notifyError: false })]); discounts.value = discountResult; setAdminListCache("admin-discounts", discountResult); products.value = productResult; } catch (cause) { error.value = userErrorMessage(cause); } finally { loading.value = false; } }
 async function loadCurrency() { try { const result = await runTelefunc(() => onGetDiscountCurrency(), { notifyError: false }); storeCurrency.value = result.currency; storeExchangeRate.value = result.exchangeRate; } catch { /* Keep the CNY fallback. */ } }
 function currencyPreview(value: string, zeroMeansUnlimited = false): string {
   if (storeCurrency.value === "CNY") return "";

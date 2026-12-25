@@ -18,6 +18,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import Pagination from "@/components/ui/pagination/Pagination.vue";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { formatDateInTimezone, useSiteTimezone } from "@/lib/site-timezone";
 import { onClearPaymentLogs, onGetPaymentLogs, onGetPaymentProviders } from "@/server/payment/admin.telefunc";
 import type { PaymentProviderKind } from "@/server/payment/registry";
@@ -26,9 +27,10 @@ type PaymentLog = Awaited<ReturnType<typeof onGetPaymentLogs>>["rows"][number];
 const timezone = useSiteTimezone();
 type ProviderOption = { provider: PaymentProviderKind; title: string };
 const logColumns: AdminTableColumn<PaymentLog>[] = [{ key: "createdAt", label: "时间" }, { key: "provider", label: "渠道" }, { key: "orderNo", label: "订单" }, { key: "eventType", label: "事件" }, { key: "verifyStatus", label: "验证" }, { key: "message", label: "结果" }];
-const providers = ref<ProviderOption[]>([]); const logs = ref<PaymentLog[]>([]); const draftLogProvider = ref<"ALL" | PaymentProviderKind>("ALL"); const logProvider = ref<"ALL" | PaymentProviderKind>("ALL"); const logPage = ref(1); const logPageSize = ref(10); const logTotal = ref(0); const loading = ref(false); const clearing = ref(false); const clearDialogOpen = ref(false);
+const cachedLogs = getAdminListCache<{ providers: ProviderOption[]; logs: PaymentLog[]; total: number }>("admin-payment-logs");
+const providers = ref<ProviderOption[]>(cachedLogs?.providers ?? []); const logs = ref<PaymentLog[]>(cachedLogs?.logs ?? []); const draftLogProvider = ref<"ALL" | PaymentProviderKind>("ALL"); const logProvider = ref<"ALL" | PaymentProviderKind>("ALL"); const logPage = ref(1); const logPageSize = ref(10); const logTotal = ref(cachedLogs?.total ?? 0); const loading = ref(false); const clearing = ref(false); const clearDialogOpen = ref(false);
 function formatDate(value: unknown) { return formatDateInTimezone(typeof value === "string" || typeof value === "number" || value instanceof Date ? value : 0, timezone.value); }
-async function loadLogs() { loading.value = true; try { const [providerData, result] = await Promise.all([runTelefunc(() => onGetPaymentProviders()), runTelefunc(() => onGetPaymentLogs({ provider: logProvider.value === "ALL" ? undefined : logProvider.value, page: logPage.value, pageSize: logPageSize.value }))]); providers.value = [...new Map(providerData.providers.map((item) => [item.provider, item.providerTitle])).entries()].map(([provider, title]) => ({ provider, title })); logs.value = result.rows; logTotal.value = result.total; } catch { /* runTelefunc owns feedback */ } finally { loading.value = false; } }
+async function loadLogs() { loading.value = true; try { const [providerData, result] = await Promise.all([runTelefunc(() => onGetPaymentProviders()), runTelefunc(() => onGetPaymentLogs({ provider: logProvider.value === "ALL" ? undefined : logProvider.value, page: logPage.value, pageSize: logPageSize.value }))]); providers.value = [...new Map(providerData.providers.map((item) => [item.provider, item.providerTitle])).entries()].map(([provider, title]) => ({ provider, title })); logs.value = result.rows; logTotal.value = result.total; if (logProvider.value === "ALL" && logPage.value === 1) setAdminListCache("admin-payment-logs", { providers: providers.value, logs: result.rows, total: result.total }); } catch { /* runTelefunc owns feedback */ } finally { loading.value = false; } }
 function search() { logProvider.value = draftLogProvider.value; logPage.value = 1; void loadLogs(); }
 function resetFilters() { draftLogProvider.value = "ALL"; search(); }
 async function clearLogs() { clearing.value = true; try { await runTelefunc(() => onClearPaymentLogs(), { successMessage: "支付日志已清空。" }); clearDialogOpen.value = false; logPage.value = 1; await loadLogs(); } catch { /* runTelefunc owns feedback */ } finally { clearing.value = false; } }

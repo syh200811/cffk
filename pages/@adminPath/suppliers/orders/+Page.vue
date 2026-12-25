@@ -17,13 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onListSupplierOrders, onReconcileSupplierOrder, onReselectSupplierOrderAccount, onRetrySupplierOrder } from "@/server/supplier/orders.admin.telefunc";
 type Data = Awaited<ReturnType<typeof onListSupplierOrders>>; type Item = Data["items"][number];
 const states = ["pending", "selecting", "submitting", "processing", "uncertain", "supplied", "failed", "refunded"] as const;
 const columns: AdminTableColumn<Item>[] = [{ key: "orderNo", label: "本地订单" }, { key: "provider", label: "上游" }, { key: "upstreamSkuName", label: "上游 SKU" }, { key: "quantity", label: "数量" }, { key: "totalCostMinor", label: "总成本" }, { key: "state", label: "状态" }, { key: "attemptCount", label: "尝试" }, { key: "lastErrorCode", label: "最近错误" }];
-const data = reactive<Data>({ items: [], total: 0, page: 1, pageSize: 20 }); const query = ref(""); const state = ref("ALL"); const busy = ref<number | null>(null);
+const data = reactive<Data>(getAdminListCache<Data>("admin-supplier-orders") ?? { items: [], total: 0, page: 1, pageSize: 20 }); const query = ref(""); const state = ref("ALL"); const busy = ref<number | null>(null);
 onMounted(load);
-async function load() { Object.assign(data, await runTelefunc(() => onListSupplierOrders({ query: query.value, state: state.value === "ALL" ? undefined : state.value as typeof states[number], page: data.page, pageSize: data.pageSize }), { errorMessage: "读取供应商订单失败，请稍后重试。" })); }
+async function load() { const result = await runTelefunc(() => onListSupplierOrders({ query: query.value, state: state.value === "ALL" ? undefined : state.value as typeof states[number], page: data.page, pageSize: data.pageSize }), { errorMessage: "读取供应商订单失败，请稍后重试。" }); Object.assign(data, result); if (!query.value && state.value === "ALL" && data.page === 1) setAdminListCache("admin-supplier-orders", { ...result }); }
 function searchOrders() { data.page = 1; void load(); } function changePage(page: number) { data.page = page; void load(); } function changePageSize(size: number) { data.pageSize = size; data.page = 1; void load(); }
 async function action(id: number, fn: () => Promise<unknown>) { busy.value = id; try { await runTelefunc(fn, { successMessage: "供应商订单已处理。" }); await load(); } finally { busy.value = null; } }
 function retry(row: Item) { return action(row.id, () => onRetrySupplierOrder({ id: row.id })); } function reconcile(row: Item) { return action(row.id, () => onReconcileSupplierOrder({ id: row.id })); } function reselect(row: Item) { return action(row.id, () => onReselectSupplierOrderAccount({ id: row.id })); }
