@@ -111,40 +111,41 @@ function insertEmailChannel(
   ).run(provider, name, isEnabled ? 1 : 0, JSON.stringify(config), now, now);
 }
 
-describe("registration email channel requirement", () => {
-  test("rejects enabling registration when no email channel exists", async () => {
+describe("registration without email channel (account + password signup)", () => {
+  test("allows enabling registration when no email channel exists", async () => {
     const context = createTestDatabase();
     try {
       setAdminContext(context.database);
-      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBe("REGISTRATION_EMAIL_REQUIRED");
+      const saved = await onSaveSiteSettings({ ...baseInput, registrationEnabled: true });
+      expect(saved.registrationEnabled).toBe(true);
     } finally {
       context.close();
     }
   });
 
-  test("rejects enabling registration when email channels exist but are all disabled", async () => {
+  test("allows enabling registration when email channels exist but are all disabled", async () => {
     const context = createTestDatabase();
     try {
       insertEmailChannel(context.sqlite, "CLOUDFLARE", "CF", false, { schemaVersion: 1, kind: "cloudflare", from: "noreply@example.com" });
       insertEmailChannel(context.sqlite, "API", "Resend", false, { schemaVersion: 1, kind: "api", apiProvider: "RESEND", endpoint: "https://api.resend.com", apiKey: "re_test", from: "noreply@example.com" });
       insertEmailChannel(context.sqlite, "SMTP", "SMTP", false, { schemaVersion: 1, kind: "smtp", host: "smtp.example.com", port: 465, secure: true, username: "u", password: "p", authType: "login", from: "u@example.com" });
       setAdminContext(context.database);
-      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBe("REGISTRATION_EMAIL_REQUIRED");
+      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBeNull();
     } finally {
       context.close();
     }
   });
 
-  test("rejects enabling registration when the enabled email channel has invalid or incomplete config", async () => {
+  test("allows enabling registration when the enabled email channel has invalid or incomplete config", async () => {
     const context = createTestDatabase();
     try {
       insertEmailChannel(context.sqlite, "API", "Broken API", true, { schemaVersion: 1, kind: "api", apiProvider: "BREVO", endpoint: "https://api.brevo.com/v3/smtp/email", apiKey: { secret: "BREVO_API_KEY" }, from: "orders@example.com" });
       setAdminContext(context.database);
-      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBe("REGISTRATION_EMAIL_REQUIRED");
+      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBeNull();
 
       context.sqlite.query("DELETE FROM pushChannelConfig").run();
       insertEmailChannel(context.sqlite, "CLOUDFLARE", "Broken CF", true, { schemaVersion: 1, kind: "cloudflare" });
-      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBe("REGISTRATION_EMAIL_REQUIRED");
+      expect(await captureRejectionCode(() => onSaveSiteSettings({ ...baseInput, registrationEnabled: true }))).toBeNull();
     } finally {
       context.close();
     }

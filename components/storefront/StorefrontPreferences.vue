@@ -10,9 +10,9 @@
         <DropdownMenuLabel>{{ messages.preferences.language }}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem @select="setLocale('zh-CN')">{{ zhCN.languageName }}</DropdownMenuItem>
-          <DropdownMenuItem @select="setLocale('zh-TW')">{{ zhTW.languageName }}</DropdownMenuItem>
-          <DropdownMenuItem @select="setLocale('en-US')">{{ enUS.languageName }}</DropdownMenuItem>
+          <DropdownMenuItem @select="setLocale('zh-CN')">简体中文</DropdownMenuItem>
+          <DropdownMenuItem @select="setLocale('zh-TW')">繁體中文</DropdownMenuItem>
+          <DropdownMenuItem @select="setLocale('en-US')">English</DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -28,9 +28,6 @@ import { LanguagesIcon, MoonIcon, SunIcon } from "@lucide/vue";
 
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import enUS from "@/lib/i18n/en-US";
-import zhCN from "@/lib/i18n/zh-CN";
-import zhTW from "@/lib/i18n/zh-TW";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 
 const { messages, setLocale, setTheme, theme } = useStorefrontPreferences();

@@ -3,7 +3,7 @@
     <AdminPageHeader />
 
     <p class="text-xl font-semibold sm:text-2xl">
-      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认 {{ pendingConfirmOrders }} 单 · 待发货 {{ pendingDeliveryOrders }} 单
+      今天卖了 {{ todayPaidAmount }} · 待确认 {{ pendingConfirmOrders }} 单 · 待发货 {{ pendingDeliveryOrders }} 单
     </p>
 
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -23,7 +23,7 @@
       </a>
     </div>
 
-    <details class="group rounded-xl border bg-card">
+    <details class="group rounded-xl border bg-card" @toggle="detailsOpen = ($event.target as HTMLDetailsElement).open">
       <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">
         详细数据
         <ChevronDownIcon class="size-5 text-muted-foreground transition-transform group-open:rotate-180" />
@@ -59,54 +59,8 @@
             </ButtonGroup>
           </CardHeader>
           <CardContent>
-            <ChartContainer :config="chartConfig" class="h-80 min-h-65 w-full sm:h-95">
-              <VisXYContainer :data="visibleTrend" :margin="{ left: 8, right: 8, top: 12, bottom: 8 }">
-                <VisArea
-                  :x="xAccessor"
-                  :y="createdOrdersAccessor"
-                  :color="chartConfig.createdOrders.color"
-                  :opacity="0.18"
-                  :line="true"
-                  :line-color="chartConfig.createdOrders.color"
-                  :line-width="2"
-                  curve-type="monotoneX"
-                />
-                <VisArea
-                  :x="xAccessor"
-                  :y="paidOrdersAccessor"
-                  :color="chartConfig.paidOrders.color"
-                  :opacity="0.15"
-                  :line="true"
-                  :line-color="chartConfig.paidOrders.color"
-                  :line-width="2"
-                  curve-type="monotoneX"
-                />
-                <VisAxis
-                  type="x"
-                  :x="xAccessor"
-                  :tick-format="formatAxisDate"
-                  :num-ticks="axisTickCount"
-                  :tick-line="false"
-                  :domain-line="false"
-                  :tick-text-hide-overlapping="true"
-                />
-                <VisAxis
-                  type="y"
-                  :y="createdOrdersAccessor"
-                  :tick-format="formatOrderCount"
-                  :num-ticks="5"
-                  :tick-line="false"
-                  :domain-line="false"
-                />
-                <ChartTooltip />
-                <ChartCrosshair
-                  :x="xAccessor"
-                  :y="[createdOrdersAccessor, paidOrdersAccessor]"
-                  :color="crosshairColors"
-                  :template="tooltipTemplate"
-                />
-              </VisXYContainer>
-            </ChartContainer>
+            <DashTrendChart v-if="detailsOpen" :data="visibleTrend" :axis-tick-count="axisTickCount" :timezone="timezone" />
+            <div v-else class="h-80 min-h-65 w-full sm:h-95" />
             <div class="mt-3 flex items-center justify-center gap-5 text-sm text-muted-foreground">
               <div v-for="(item, key) in chartConfig" :key="key" class="flex items-center gap-2">
                 <span class="size-2.5 rounded-full" :style="{ backgroundColor: item.color }" />
@@ -121,24 +75,16 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import { BadgeCheckIcon, ChevronDownIcon, PackageIcon, PlusCircleIcon, StoreIcon } from "@lucide/vue";
-import { VisArea, VisAxis, VisXYContainer } from "@unovis/vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartCrosshair,
-  ChartTooltip,
-  ChartTooltipContent,
-  componentToString,
-  type ChartConfig,
-} from "@/components/ui/chart";
-import { formatDashboardTrendDate, type DashboardOrderTrendPoint, type DashboardTrendRange } from "@/lib/dashboard-trend";
+const DashTrendChart = defineAsyncComponent(() => import("./DashTrendChart.vue"));
+import type { DashboardTrendRange } from "@/lib/dashboard-trend";
 import { useSiteTimezone } from "@/lib/site-timezone";
 import { runTelefunc } from "@/lib/telefunc-client";
 import { onGetAdminOrders } from "@/server/order/admin.telefunc";
@@ -150,6 +96,7 @@ const basePath = `/${pageContext.routeParams.adminPath}`;
 // 徽标数字单独存一份，页面重新可见和每 30 秒静默刷新，不用整页重载。
 const pendingConfirmOrders = ref(data.metrics.pendingConfirmOrders);
 const pendingDeliveryOrders = ref(data.metrics.pendingDeliveryOrders);
+const todayPaidAmount = ref(data.metrics.todayPaidAmount);
 let badgeRefreshInFlight = false;
 let badgeRefreshTimer: ReturnType<typeof setInterval> | undefined;
 async function refreshBadges() {
@@ -157,11 +104,12 @@ async function refreshBadges() {
   badgeRefreshInFlight = true;
   try {
     const [confirm, delivery] = await Promise.all([
-      runTelefunc(() => onGetAdminOrders({ page: 1, pageSize: 1, awaitingConfirmation: true }), { notifyError: false }),
+      runTelefunc(() => onGetAdminOrders({ page: 1, pageSize: 1, awaitingConfirmation: true, includeTodayPaidAmount: true }), { notifyError: false }),
       runTelefunc(() => onGetAdminOrders({ page: 1, pageSize: 1, awaitingDelivery: true }), { notifyError: false }),
     ]);
     pendingConfirmOrders.value = confirm.total;
     pendingDeliveryOrders.value = delivery.total;
+    if (confirm.todayPaidAmount) todayPaidAmount.value = confirm.todayPaidAmount;
   } catch { /* 静默刷新失败就保留旧数字，下次再试。 */ } finally { badgeRefreshInFlight = false; }
 }
 function onVisibilityChange() { if (document.visibilityState === "visible") void refreshBadges(); }
@@ -189,17 +137,8 @@ const rangeOptions: Array<{ days: DashboardTrendRange; label: string }> = [
 const chartConfig = {
   createdOrders: { label: "新建订单", color: "#2563eb" },
   paidOrders: { label: "已支付订单", color: "#f97316" },
-} satisfies ChartConfig;
-const xAccessor = (point: DashboardOrderTrendPoint) => point.timestamp;
-const createdOrdersAccessor = (point: DashboardOrderTrendPoint) => point.createdOrders;
-const paidOrdersAccessor = (point: DashboardOrderTrendPoint) => point.paidOrders;
-const crosshairColors = (_point: DashboardOrderTrendPoint, index: number) => index === 0
-  ? chartConfig.createdOrders.color
-  : chartConfig.paidOrders.color;
-const tooltipTemplate = componentToString(chartConfig, ChartTooltipContent, {
-  hiddenKeys: ["date", "timestamp"],
-  labelFormatter: (value: number | Date) => formatDashboardTrendDate(Number(value), timezone.value, true),
-});
+};
+const detailsOpen = ref(false);
 
 const metrics = computed(() => [
   { label: "订单总数", value: data.metrics.totalOrders, description: "全部订单" },
@@ -211,12 +150,4 @@ const metrics = computed(() => [
 const visibleTrend = computed(() => data.orderTrend.slice(-selectedRange.value));
 const axisTickCount = computed(() => selectedRange.value === 7 ? 7 : selectedRange.value === 30 ? 6 : 7);
 
-function formatAxisDate(value: number | Date) {
-  return formatDashboardTrendDate(Number(value), timezone.value);
-}
-
-function formatOrderCount(value: number | Date) {
-  const count = Number(value);
-  return Number.isInteger(count) ? String(count) : "";
-}
 </script>

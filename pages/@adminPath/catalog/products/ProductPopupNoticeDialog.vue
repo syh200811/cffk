@@ -49,13 +49,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, reactive, ref, watch } from "vue";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import ProductRichTextEditor from "./ProductRichTextEditor.vue";
+const ProductRichTextEditor = defineAsyncComponent(() => import("./ProductRichTextEditor.vue"));
 import { hasVisibleRichTextContent } from "./product-form";
 
 type EditorLocale = "zh-CN" | "zh-TW" | "en-US";

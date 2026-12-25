@@ -29,7 +29,7 @@
       <template #cell-name="{ row }"><div :class="row.parentId ? 'pl-5 font-normal text-muted-foreground' : 'font-medium'"><span v-if="row.parentId" class="mr-1">↳</span>{{ row.name }}</div></template>
       <template #cell-status="{ row }"><Badge :variant="row.status === 'ACTIVE' ? 'default' : 'secondary'">{{ row.status === "ACTIVE" ? "启用" : "停用" }}</Badge></template>
       <template #cell-isFeatured="{ row }"><Switch :model-value="row.isFeatured" :disabled="row.status !== 'ACTIVE' || row.parentId !== null || featuringId === row.id" :title="row.parentId !== null ? '只有一级分类可以设为推荐分类' : row.status === 'ACTIVE' ? '在首页默认选中此分类' : '请先启用分类'" :aria-label="`推荐分类：${row.name}`" @update:model-value="setFeatured(row, $event)" /></template>
-      <template #actions="{ row }"><Button variant="ghost" size="sm" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不可编辑' : undefined" @click="openEdit(row)">编辑</Button><Button variant="ghost" size="sm" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不可停用' : undefined" @click="setStatus(row)">{{ row.status === "ACTIVE" ? "停用" : "启用" }}</Button></template>
+      <template #actions="{ row }"><Button variant="ghost" size="sm" :title="isDefaultCategory(row) ? '默认分类可以改显示名' : undefined" @click="openEdit(row)">编辑</Button><Button variant="ghost" size="sm" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不可停用' : undefined" @click="setStatus(row)">{{ row.status === "ACTIVE" ? "停用" : "启用" }}</Button></template>
       <template #pagination>
         <Pagination
           :total="filteredCategories.length"
@@ -45,7 +45,7 @@
       <DialogContent>
         <DialogHeader class="pr-8">
           <DialogTitle>{{ form.id ? "编辑分类" : "添加分类" }}</DialogTitle>
-          <DialogDescription>停用分类前，需要先下架该分类及其子分类下的商品。</DialogDescription>
+          <DialogDescription>{{ editingDefaultCategory ? "这是默认分类：可以改显示名、描述和排序；Slug 和位置固定，不能停用。" : "停用分类前，需要先下架该分类及其子分类下的商品。" }}</DialogDescription>
         </DialogHeader>
         <form class="grid gap-4" @submit.prevent="saveCategory">
           <div class="grid gap-2">
@@ -57,16 +57,16 @@
           <div v-else-if="activeTranslation" class="grid gap-2"><Label for="category-name">名称（{{ localeLabel(editorLocale) }}）</Label><Input id="category-name" v-model="activeTranslation.name" /></div>
           <div class="grid gap-2">
             <Label for="category-parent">上级分类</Label>
-            <Select :model-value="form.parentId === null ? 'root' : String(form.parentId)" :disabled="hasChildren" @update:model-value="setParent">
+            <Select :model-value="form.parentId === null ? 'root' : String(form.parentId)" :disabled="hasChildren || editingDefaultCategory" @update:model-value="setParent">
               <SelectTrigger id="category-parent"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="root">无（一级分类）</SelectItem>
                 <SelectItem v-for="item in parentOptions" :key="item.id" :value="String(item.id)">{{ item.name }}</SelectItem>
               </SelectContent>
             </Select>
-            <p class="text-xs text-muted-foreground">{{ hasChildren ? "该分类下已有子分类，不能改为二级分类。" : "两级分类：二级分类会归入所选一级分类，只有一级分类可以设为首页推荐。" }}</p>
+            <p class="text-xs text-muted-foreground">{{ editingDefaultCategory ? "默认分类固定为一级分类。" : hasChildren ? "该分类下已有子分类，不能改为二级分类。" : "两级分类：二级分类会归入所选一级分类，只有一级分类可以设为首页推荐。" }}</p>
           </div>
-          <div class="grid gap-2"><Label for="category-slug"><span class="text-destructive">*</span> Slug</Label><Input id="category-slug" v-model="form.slug" required placeholder="输入名称后自动生成，可手动修改" @update:model-value="onSlug" /></div>
+          <div class="grid gap-2"><Label for="category-slug"><span class="text-destructive">*</span> Slug</Label><Input id="category-slug" v-model="form.slug" required :disabled="editingDefaultCategory" placeholder="输入名称后自动生成，可手动修改" @update:model-value="onSlug" /><p v-if="editingDefaultCategory" class="text-xs text-muted-foreground">默认分类的 Slug 固定为 default，改显示名不影响它。</p></div>
           <div v-if="editorLocale === 'zh-CN'" class="grid gap-2"><Label for="category-description">描述</Label><Input id="category-description" v-model="form.description" /></div>
           <div v-else-if="activeTranslation" class="grid gap-2"><Label for="category-description">描述（{{ localeLabel(editorLocale) }}）</Label><Input id="category-description" v-model="activeTranslation.description" /></div>
           <div class="grid gap-2"><Label for="category-sort"><span class="text-destructive">*</span> 排序</Label><Input id="category-sort" v-model.number="form.sort" type="number" min="0" required /></div>
@@ -96,7 +96,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 
 import { PlusIcon, RefreshCwIcon } from "@lucide/vue";
-import { slugify } from "@/lib/slugify";
+import { slugifyLazy } from "@/lib/slugify-client";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
 import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onGetCatalogAdminData, onSaveCategory, onSetCategoryFeatured, onSetCategoryStatus } from "@/server/catalog/admin.telefunc";
@@ -140,6 +140,7 @@ const translations = reactive<Record<"zh-TW" | "en-US", CategoryTranslation>>({
 const activeTranslation = computed(() => (editorLocale.value === "zh-CN" ? null : translations[editorLocale.value]));
 const parentOptions = computed(() => categories.value.filter((item) => item.parentId === null && item.slug !== "default" && item.id !== form.id));
 const hasChildren = computed(() => form.id !== undefined && categories.value.some((item) => item.parentId === form.id));
+const editingDefaultCategory = computed(() => form.id !== undefined && categories.value.some((item) => item.id === form.id && item.slug === "default"));
 function setParent(value: unknown) {
   form.parentId = value === "root" || value === undefined ? null : Number(value);
 }
@@ -200,7 +201,8 @@ function resetForm() {
   editorLocale.value = "zh-CN";
 }
 watch(() => form.name, (name) => {
-  if (!slugTouched.value && !form.id) form.slug = slugify(name);
+  if (slugTouched.value || form.id) return;
+  void slugifyLazy(name).then((slug) => { if (!slugTouched.value && !form.id && form.name === name) form.slug = slug; });
 });
 function onSlug() { slugTouched.value = true; }
 

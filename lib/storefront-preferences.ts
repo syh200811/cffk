@@ -2,20 +2,37 @@ import { computed, onMounted, ref, type ComputedRef } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 
 import { setActiveLocale } from "@/lib/active-locale";
-import enUS from "@/lib/i18n/en-US";
 import { defaultStorefrontLocale, isStorefrontLocale, legacyLocaleStorageKey, readCookieValue, storefrontLocaleCookie, type StorefrontLocale } from "@/lib/i18n/locale";
 import zhCN from "@/lib/i18n/zh-CN";
-import zhTW from "@/lib/i18n/zh-TW";
 
-const locales = {
-  "zh-CN": zhCN,
-  "en-US": enUS,
-  "zh-TW": zhTW,
-} as const;
+// Only Simplified Chinese ships in the initial client bundle (the store's
+// buyers are zh-CN first); zh-TW / en-US messages and their error dictionaries
+// are lazy-loaded on language switch. The server bundle keeps all locales so
+// A zh-TW/en cookie renders zh-CN first, then swaps once the chunk lands.
+const loadedLocales = ref<Partial<Record<StorefrontLocale, typeof zhCN>>>({ "zh-CN": zhCN });
+const localeLoads = new Map<StorefrontLocale, Promise<void>>();
+
+export function loadLocaleMessages(locale: StorefrontLocale): Promise<void> {
+  if (loadedLocales.value[locale]) return Promise.resolve();
+  let pending = localeLoads.get(locale);
+  if (!pending) {
+    pending = (async () => {
+      const [messages, errors] = await Promise.all([
+        locale === "en-US" ? import("@/lib/i18n/en-US") : import("@/lib/i18n/zh-TW"),
+        locale === "en-US" ? import("@/lib/i18n/error-messages/en-US") : import("@/lib/i18n/error-messages/zh-TW"),
+      ]);
+      loadedLocales.value = { ...loadedLocales.value, [locale]: messages.default };
+      const { registerErrorMessages } = await import("@/lib/error-messages");
+      registerErrorMessages(locale, "enUSErrorMessages" in errors ? errors.enUSErrorMessages : errors.zhTWErrorMessages);
+    })().catch(() => { localeLoads.delete(locale); });
+    localeLoads.set(locale, pending);
+  }
+  return pending;
+}
 
 export type { StorefrontLocale } from "@/lib/i18n/locale";
 export type StorefrontTheme = "light" | "dark";
-type Messages = (typeof locales)[StorefrontLocale];
+type Messages = typeof zhCN;
 
 const themeStorageKey = "storefront-theme";
 const localeOverride = ref<StorefrontLocale | null>(null);
@@ -61,6 +78,7 @@ function initialize(serverLocale: StorefrontLocale) {
   if (isTheme(savedTheme)) theme.value = savedTheme;
 
   const activeLocale = localeOverride.value ?? serverLocale;
+  if (activeLocale !== "zh-CN") void loadLocaleMessages(activeLocale);
   setActiveLocale(activeLocale);
   applyDocumentPreferences(activeLocale);
 }
@@ -80,17 +98,21 @@ export function useStorefrontPreferences(): {
   const pageContext = usePageContext() as { locale?: string };
   const serverLocale = isStorefrontLocale(pageContext.locale) ? pageContext.locale : defaultStorefrontLocale;
   const locale = computed<StorefrontLocale>(() => localeOverride.value ?? serverLocale);
-  const messages = computed(() => locales[locale.value]);
+  const messages = computed<Messages>(() => loadedLocales.value[locale.value] ?? zhCN);
 
   onMounted(() => initialize(serverLocale));
 
   function setLocale(nextLocale: StorefrontLocale) {
     if (nextLocale === locale.value) return;
-    localeOverride.value = nextLocale;
-    setActiveLocale(nextLocale);
-    if (typeof window === "undefined") return;
-    writeLocaleCookie(nextLocale);
-    applyDocumentPreferences(nextLocale);
+    // Load the dictionary first so the UI never flashes Simplified Chinese
+    // on its way to the chosen language.
+    void loadLocaleMessages(nextLocale).then(() => {
+      localeOverride.value = nextLocale;
+      setActiveLocale(nextLocale);
+      if (typeof window === "undefined") return;
+      writeLocaleCookie(nextLocale);
+      applyDocumentPreferences(nextLocale);
+    });
   }
 
   function setTheme(nextTheme: StorefrontTheme) {

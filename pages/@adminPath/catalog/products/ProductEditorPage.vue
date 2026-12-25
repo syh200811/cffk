@@ -22,7 +22,7 @@
                 添加规格
               </Button>
             </div>
-            <FieldDescription>{{ isSupplierProduct ? "可编辑本地展示名称、售价、排序和状态；供应商绑定与履约配置不可在此修改。" : "填价格就行，库存留空就是不限量；买家付款后你手动发货。" }}</FieldDescription>
+            <FieldDescription>{{ isSupplierProduct ? "可编辑本地展示名称、售价、排序和状态；供应商绑定与履约配置不可在此修改。" : "填价格就行（最多两位小数，例如 25.50），库存留空就是不限量；买家付款后你手动发货。" }}</FieldDescription>
             <TooltipProvider :delay-duration="150">
               <div class="overflow-hidden rounded-lg border bg-card">
                 <Table v-if="skuDrafts.length" class="[&_th:not(:last-child)]:border-r [&_td:not(:last-child)]:border-r">
@@ -338,6 +338,19 @@
       </DialogContent>
     </Dialog>
 
+    <Dialog v-model:open="leaveConfirmOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>有没保存的修改</DialogTitle>
+          <DialogDescription>这个商品还有没保存的修改，现在离开这些修改就丢了。确定要离开吗？</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="leaveConfirmOpen = false">继续编辑</Button>
+          <Button type="button" variant="destructive" @click="confirmLeave">放弃修改并离开</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
     <Dialog v-model:open="deliveryChangeDialogOpen">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
@@ -353,7 +366,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { Maximize2Icon, PlusIcon, SlidersHorizontalIcon, Trash2Icon } from "@lucide/vue";
 import { usePageContext } from "vike-vue/usePageContext";
 import { navigate } from "vike/client/router";
@@ -381,7 +394,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-import { formatCentsAsYuan } from "@/lib/payment-utils";
+import { formatCentsAsYuan, parseAmountToCents } from "@/lib/payment-utils";
 import type { CustomFieldConfig, CustomFieldOption } from "@/lib/custom-fields";
 import type { ContentTranslations } from "@/lib/content-translations";
 import { formatWholesaleTiersForAdmin, parseWholesaleTiers, type WholesaleTierInput } from "@/lib/wholesale-pricing";
@@ -389,7 +402,7 @@ import { runTelefunc } from "@/lib/telefunc-client";
 import { compressImageForUpload, uploadProductImage } from "@/lib/compress-image";
 import { onDeleteProductSku, onGetCatalogAdminData, onGetProductAdminDetail, onSaveProduct, onSaveProductSku, onSaveSupplierProductPresentation } from "@/server/catalog/admin.telefunc";
 import { onGetPaymentProviders } from "@/server/payment/admin.telefunc";
-import ProductRichTextEditor from "./ProductRichTextEditor.vue";
+const ProductRichTextEditor = defineAsyncComponent(() => import("./ProductRichTextEditor.vue"));
 import ProductCustomFieldsDialog from "./ProductCustomFieldsDialog.vue";
 import ProductPaymentChannelsDialog, { type PaymentChannelOption } from "./ProductPaymentChannelsDialog.vue";
 import ProductPopupNoticeDialog, { type ProductPopupNoticePayload } from "./ProductPopupNoticeDialog.vue";
@@ -552,9 +565,41 @@ const deliveryChanging = ref(false);
 const pendingDeliveryType = ref<ProductDeliveryType | null>(null);
 const deliveryOptions = [{ value: "MANUAL", label: "手动发货（默认）", description: "买家付款、你确认到账后，再去进货，手动把东西发给买家。" }, { value: "FIXED_CARD", label: "固定内容自动发货", description: "每次支付后自动发送同一份固定内容。" }, { value: "CARD_AUTO", label: "自动发货卡密", description: "从卡密库存中自动分配未售卡密。" }, { value: "EXPRESS", label: "快递发货", description: "买家下单时填写收货信息，支付后管理员安排快递发货。" }] as const;
 function onSlug() { slugTouched.value = true; }
-watch(() => values.name, (name) => { if (!slugTouched.value && !props.productId) setFieldValue("slug", slugifyProductName(name)); });
+watch(() => values.name, (name) => {
+  if (slugTouched.value || props.productId) return;
+  void slugifyProductName(name).then((slug) => { if (!slugTouched.value && values.name === name) setFieldValue("slug", slug); });
+});
 
-function goBack() { void navigate(listPath); }
+// Dirty tracking: snapshot everything the save button would send, taken
+// after load and after a successful save. Leaving with unsaved edits asks
+// first (return/cancel buttons + browser unload).
+const cleanSnapshot = ref<string | null>(null);
+const leaveConfirmOpen = ref(false);
+function editorSnapshot() {
+  return JSON.stringify({
+    values: { ...values },
+    skus: skuDrafts.value.map(({ clientKey: _clientKey, ...sku }) => sku),
+    translations: { "zh-TW": { ...translations["zh-TW"] }, "en-US": { ...translations["en-US"] } },
+    customFields: customFields.value,
+    paymentProviderIds: paymentProviderIds.value,
+    deliveryType: deliveryType.value,
+  });
+}
+function markClean() { cleanSnapshot.value = editorSnapshot(); }
+const isDirty = computed(() => cleanSnapshot.value !== null && editorSnapshot() !== cleanSnapshot.value);
+function goBack() {
+  if (isDirty.value) { leaveConfirmOpen.value = true; return; }
+  void navigate(listPath);
+}
+function confirmLeave() {
+  leaveConfirmOpen.value = false;
+  cleanSnapshot.value = null;
+  void navigate(listPath);
+}
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!isDirty.value) return;
+  event.preventDefault();
+}
 function nextDraftKey() { return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
 function nextSkuName() { const taken = new Set(skuDrafts.value.map((sku) => sku.name.trim())); if (!taken.has("默认规格")) return "默认规格"; let index = 2; while (taken.has(`规格${index}`)) index += 1; return `规格${index}`; }
 function emptySkuTranslations(): SkuDraftTranslations { return { "zh-TW": { name: "" }, "en-US": { name: "" } }; }
@@ -668,10 +713,10 @@ async function freshStockForUnchanged(skus: SkuDraft[]): Promise<Map<number, num
     return null;
   }
 }
-async function saveSku(sku: SkuDraft) { if (!props.productId || skuSaving.value || loadFailed.value) return; skuSaving.value = true; try { const freshStock = await freshStockForUnchanged([sku]); if (!freshStock) return; const physicalStock = sku.id && freshStock.has(sku.id) ? toPhysicalStock(freshStock.get(sku.id) ?? null, deliveryType.value) : toPhysicalStock(sku.physicalStock, deliveryType.value); const input: ProductSkuSaveInput = { id: sku.id, productId: props.productId, name: sku.name, price: sku.price, originalPrice: sku.originalPrice, costPrice: sku.costPrice, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, status: sku.status, deliveryType: deliveryType.value, fixedDeliveryContent: sku.fixedDeliveryContent, physicalStock, minBuy: sku.minBuy, maxBuy: sku.maxBuy, sort: sku.sort, translations: { ...sku.translations } }; const saved = await runTelefunc(() => onSaveProductSku(input), { successMessage: sku.id ? "SKU 已保存。" : "SKU 已创建。" }); Object.assign(sku, { ...saved, clientKey: sku.clientKey, price: formatCentsAsYuan(saved.price), originalPrice: saved.originalPrice !== null && saved.originalPrice !== undefined ? formatCentsAsYuan(saved.originalPrice) : "", costPrice: saved.costPrice !== null && saved.costPrice !== undefined ? formatCentsAsYuan(saved.costPrice) : "", wholesaleTiers: formatWholesaleTiersForAdmin(parseWholesaleTiers(saved.wholesalePricingJson)), fixedDeliveryContent: saved.fixedDeliveryContent ?? "" }); if (saved.id) loadedStockBySkuId.set(saved.id, saved.physicalStock); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { skuSaving.value = false; } }
+async function saveSku(sku: SkuDraft) { if (!props.productId || skuSaving.value || loadFailed.value) return; const priceMessage = priceErrorMessage(sku.price); if (priceMessage) { skuError.value = { key: sku.clientKey, field: "price", message: priceMessage }; toast.error(priceMessage); scrollToField(`sku-price-${sku.clientKey}`); return; } skuSaving.value = true; try { const freshStock = await freshStockForUnchanged([sku]); if (!freshStock) return; const physicalStock = sku.id && freshStock.has(sku.id) ? toPhysicalStock(freshStock.get(sku.id) ?? null, deliveryType.value) : toPhysicalStock(sku.physicalStock, deliveryType.value); const input: ProductSkuSaveInput = { id: sku.id, productId: props.productId, name: sku.name, price: sku.price, originalPrice: sku.originalPrice, costPrice: sku.costPrice, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, status: sku.status, deliveryType: deliveryType.value, fixedDeliveryContent: sku.fixedDeliveryContent, physicalStock, minBuy: sku.minBuy, maxBuy: sku.maxBuy, sort: sku.sort, translations: { ...sku.translations } }; const saved = await runTelefunc(() => onSaveProductSku(input), { successMessage: sku.id ? "SKU 已保存。" : "SKU 已创建。" }); Object.assign(sku, { ...saved, clientKey: sku.clientKey, price: formatCentsAsYuan(saved.price), originalPrice: saved.originalPrice !== null && saved.originalPrice !== undefined ? formatCentsAsYuan(saved.originalPrice) : "", costPrice: saved.costPrice !== null && saved.costPrice !== undefined ? formatCentsAsYuan(saved.costPrice) : "", wholesaleTiers: formatWholesaleTiersForAdmin(parseWholesaleTiers(saved.wholesalePricingJson)), fixedDeliveryContent: saved.fixedDeliveryContent ?? "" }); if (saved.id) loadedStockBySkuId.set(saved.id, saved.physicalStock); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { skuSaving.value = false; } }
 function requestRemoveSku(sku: SkuDraft) { if (skuSaving.value) return; skuDeleteTarget.value = sku; skuDeleteDialogOpen.value = true; }
 async function confirmRemoveSku() { const sku = skuDeleteTarget.value; if (!sku || skuSaving.value) return; if (!sku.id) { skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); skuDeleteDialogOpen.value = false; skuDeleteTarget.value = null; return; } skuSaving.value = true; try { await runTelefunc(() => onDeleteProductSku({ id: sku.id! }), { successMessage: "规格已删除。" }); skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); loadedStockBySkuId.delete(sku.id); skuDeleteDialogOpen.value = false; skuDeleteTarget.value = null; } catch { /* 失败保留弹窗，可直接重试。 */ } finally { skuSaving.value = false; } }
-async function load() { loading.value = true; loadFailed.value = false; try { const catalog = await runTelefunc(() => onGetCatalogAdminData()); categories.value = catalog.categories; try { const paymentData = await runTelefunc(() => onGetPaymentProviders()); paymentProviderOptions.value = paymentData.providers.map((provider) => ({ id: provider.id, name: provider.name, displayName: provider.displayName, providerTitle: provider.providerTitle, isEnabled: provider.isEnabled && provider.valid })); } catch { paymentProviderOptions.value = []; } if (props.productId) { const detail = await runTelefunc(() => onGetProductAdminDetail({ id: props.productId! })); resetForm({ values: productDetailToForm(detail.product) }); syncTranslations(detail.product.translations); customFields.value = detail.product.customFields ?? []; paymentProviderIds.value = detail.product.paymentProviderIds ?? null; cardInventory.value = detail.cardInventory; deliveryType.value = detail.skus[0]?.deliveryType === "SUPPLIER" ? "CARD_AUTO" : detail.skus[0]?.deliveryType ?? "MANUAL"; loadedStockBySkuId.clear(); for (const sku of detail.skus) loadedStockBySkuId.set(sku.id, sku.physicalStock); skuDrafts.value = detail.skus.map((sku) => ({ ...sku, productId: props.productId!, clientKey: `sku-${sku.id}`, originalPrice: sku.originalPrice ?? "", costPrice: sku.costPrice ?? "", wholesaleTiers: (sku.wholesaleTiers ?? []).map((tier) => ({ ...tier })), fixedDeliveryContent: sku.fixedDeliveryContent ?? "", translations: { "zh-TW": { name: sku.translations?.["zh-TW"]?.name ?? "" }, "en-US": { name: sku.translations?.["en-US"]?.name ?? "" } } })); } else { resetForm({ values: defaultProductForm(activeCategories.value[0]?.id ?? null) }); syncTranslations(undefined); deliveryType.value = "MANUAL"; skuDrafts.value = []; paymentProviderIds.value = null; addSku(); } } catch { loadFailed.value = true; /* runTelefunc 已显示统一错误提示。 */ } finally { loading.value = false; } }
+async function load() { loading.value = true; loadFailed.value = false; try { const catalog = await runTelefunc(() => onGetCatalogAdminData()); categories.value = catalog.categories; try { const paymentData = await runTelefunc(() => onGetPaymentProviders()); paymentProviderOptions.value = paymentData.providers.map((provider) => ({ id: provider.id, name: provider.name, displayName: provider.displayName, providerTitle: provider.providerTitle, isEnabled: provider.isEnabled && provider.valid })); } catch { paymentProviderOptions.value = []; } if (props.productId) { const detail = await runTelefunc(() => onGetProductAdminDetail({ id: props.productId! })); resetForm({ values: productDetailToForm(detail.product) }); syncTranslations(detail.product.translations); customFields.value = detail.product.customFields ?? []; paymentProviderIds.value = detail.product.paymentProviderIds ?? null; cardInventory.value = detail.cardInventory; deliveryType.value = detail.skus[0]?.deliveryType === "SUPPLIER" ? "CARD_AUTO" : detail.skus[0]?.deliveryType ?? "MANUAL"; loadedStockBySkuId.clear(); for (const sku of detail.skus) loadedStockBySkuId.set(sku.id, sku.physicalStock); skuDrafts.value = detail.skus.map((sku) => ({ ...sku, productId: props.productId!, clientKey: `sku-${sku.id}`, originalPrice: sku.originalPrice ?? "", costPrice: sku.costPrice ?? "", wholesaleTiers: (sku.wholesaleTiers ?? []).map((tier) => ({ ...tier })), fixedDeliveryContent: sku.fixedDeliveryContent ?? "", translations: { "zh-TW": { name: sku.translations?.["zh-TW"]?.name ?? "" }, "en-US": { name: sku.translations?.["en-US"]?.name ?? "" } } })); } else { resetForm({ values: defaultProductForm(activeCategories.value[0]?.id ?? null) }); syncTranslations(undefined); deliveryType.value = "MANUAL"; skuDrafts.value = []; paymentProviderIds.value = null; addSku(); } markClean(); } catch { loadFailed.value = true; /* runTelefunc 已显示统一错误提示。 */ } finally { loading.value = false; } }
 
 // 校验失败不只弹红框：说清哪没填，并自动滚到那个字段。
 function scrollToField(id: string) {
@@ -681,19 +726,25 @@ function scrollToField(id: string) {
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   if (el instanceof HTMLElement) window.setTimeout(() => el.focus({ preventScroll: true }), 350);
 }
+function priceErrorMessage(raw: string): string | null {
+  const text = raw.trim();
+  if (!text) return "还没填价格，填上就能保存。";
+  const cents = parseAmountToCents(text);
+  if (cents === null || cents < 1) return `价格「${text}」不对：只能填大于 0 的数字，最多两位小数，例如 25 或 25.50。`;
+  return null;
+}
 function validateSkus(): boolean {
   skuError.value = null;
-  if (isSupplierProduct.value) return true;
   if (!skuDrafts.value.length) { toast.error("还没有规格，点「添加规格」填价格。"); return false; }
   for (const sku of skuDrafts.value) {
-    const price = Number(sku.price);
-    if (!sku.price.trim() || !Number.isFinite(price) || price <= 0) {
-      skuError.value = { key: sku.clientKey, field: "price", message: "还没填价格，填上就能创建。" };
-      toast.error(skuError.value.message);
+    const priceMessage = priceErrorMessage(sku.price);
+    if (priceMessage) {
+      skuError.value = { key: sku.clientKey, field: "price", message: priceMessage };
+      toast.error(priceMessage);
       scrollToField(`sku-price-${sku.clientKey}`);
       return false;
     }
-    if (deliveryType.value === "FIXED_CARD" && values.status === "ACTIVE" && sku.status === "ACTIVE" && !sku.fixedDeliveryContent.trim()) {
+    if (!isSupplierProduct.value && deliveryType.value === "FIXED_CARD" && values.status === "ACTIVE" && sku.status === "ACTIVE" && !sku.fixedDeliveryContent.trim()) {
       skuError.value = { key: sku.clientKey, field: "content", message: "还没填发货内容，买家付款后要发这个。" };
       toast.error(skuError.value.message);
       scrollToField(`sku-content-${sku.clientKey}`);
@@ -715,6 +766,7 @@ const submit = handleSubmit(async (form) => { if (loadFailed.value) { toast.erro
     } else {
       const freshStock = await freshStockForUnchanged(skuDrafts.value); if (!freshStock) return;
       await runTelefunc(() => onSaveProduct(formToSaveInput(form, skuDrafts.value.map(({ id, productId: _productId, clientKey: _clientKey, fulfillmentSource: _fulfillmentSource, ...sku }) => ({ ...sku, deliveryType: deliveryType.value, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, physicalStock: id && freshStock.has(id) ? toPhysicalStock(freshStock.get(id) ?? null, deliveryType.value) : toPhysicalStock(sku.physicalStock, deliveryType.value), ...(editing.value && id ? { id } : {}) })), deliveryType.value, { ...translations }, customFields.value, paymentProviderIds.value)), { successMessage: props.productId ? "商品已保存。" : "商品已创建。" });
-    } goBack(); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { saving.value = false; } }, ({ errors }) => onInvalidForm(errors));
-onMounted(load);
+    } markClean(); goBack(); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { saving.value = false; } }, ({ errors }) => onInvalidForm(errors));
+onMounted(() => { window.addEventListener("beforeunload", onBeforeUnload); void load(); });
+onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload));
 </script>

@@ -60,9 +60,17 @@ function onMouseMove(event: MouseEvent) {
 
 function flakeCount() {
   const base = window.innerWidth < 640 ? 40 : 70;
-  const nav = navigator as Navigator & { deviceMemory?: number };
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
   const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory !== undefined && nav.deviceMemory <= 2);
+  const constrained = nav.connection?.saveData || nav.connection?.effectiveType === "2g" || nav.connection?.effectiveType === "slow-2g";
+  if (constrained) return Math.round(base / 4);
   return lowEnd ? Math.round(base / 2) : base;
+}
+
+function canvasDpr() {
+  // Full-screen canvas at dpr 1.5 is 2.25x the pixels; snow is soft sprites,
+  // so phones look identical at 1.25 and scroll compositing gets cheaper.
+  return Math.min(window.devicePixelRatio || 1, window.innerWidth < 640 ? 1.25 : 1.5);
 }
 
 function makeSprite() {
@@ -84,7 +92,7 @@ function makeSprite() {
 function resizeCanvas() {
   const canvas = snowCanvas.value;
   if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const dpr = canvasDpr();
   canvas.width = Math.floor(window.innerWidth * dpr);
   canvas.height = Math.floor(window.innerHeight * dpr);
   canvas.style.width = `${window.innerWidth}px`;
@@ -109,7 +117,7 @@ function drawSnow(time: number) {
   const canvas = snowCanvas.value;
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx || !sprite) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const dpr = canvasDpr();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
   for (const flake of flakes) {

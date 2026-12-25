@@ -1,10 +1,7 @@
 import type { StorefrontLocale } from "@/lib/storefront-preferences";
-import { enUSErrorMessages } from "./en-US";
 import { zhCNErrorMessages } from "./zh-CN";
-import { zhTWErrorMessages } from "./zh-TW";
 
-export const errorMessagesByLocale: Record<StorefrontLocale, Record<string, string>> = {
-  "zh-CN": zhCNErrorMessages,
-  "en-US": enUSErrorMessages,
-  "zh-TW": zhTWErrorMessages,
-};
+// Only zh-CN ships initially; other locales register on language switch
+// (see loadLocaleMessages in storefront-preferences).
+export const errorMessagesByLocale: Partial<Record<StorefrontLocale, Record<string, string>>> &
+  Record<"zh-CN", Record<string, string>> = { "zh-CN": zhCNErrorMessages };

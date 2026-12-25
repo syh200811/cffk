@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { slugify } from "@/lib/slugify";
 import type { ContentTranslations } from "@/lib/content-translations";
 import type { CustomFieldConfig } from "@/lib/custom-fields";
 import type { WholesaleTierInput } from "@/lib/wholesale-pricing";
@@ -33,8 +32,9 @@ export const productFormSchema = z.object({
 export type ProductForm = z.infer<typeof productFormSchema>;
 export type ProductDetail = Awaited<ReturnType<typeof onGetProductAdminDetail>>;
 
-export function slugifyProductName(value: string) {
-  return slugify(value);
+export async function slugifyProductName(value: string) {
+  const { slugifyLazy } = await import("@/lib/slugify-client");
+  return slugifyLazy(value);
 }
 
 export function extractRichTextPlainText(html: string | null | undefined): string {
