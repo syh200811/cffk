@@ -12,6 +12,7 @@ import { formatWholesaleTiersForAdmin, normalizeWholesaleTiersInput, parseWholes
 import { card, category, order, productV2, productSku, supplierBinding } from "@/database/drizzle/schema";
 import { assertSupplierSkuPublishable } from "@/server/supplier/eligibility";
 import { sanitizeProductPopupNotice } from "./product-description";
+import { invalidatePublicCatalogCache } from "./public";
 
 
 
@@ -517,11 +518,11 @@ async function internalOnSetProductStatus(input: { id: number; status: ProductSt
 
 export const onGetCatalogAdminData = telefuncAction(internalOnGetCatalogAdminData);
 export const onGetProductAdminDetail = telefuncAction(internalOnGetProductAdminDetail);
-export const onSaveCategory = telefuncAction(internalOnSaveCategory);
-export const onSetCategoryStatus = telefuncAction(internalOnSetCategoryStatus);
-export const onSetCategoryFeatured = telefuncAction(internalOnSetCategoryFeatured);
-export const onSaveProduct = telefuncAction(internalOnSaveProduct);
-export const onDeleteProduct = telefuncAction(internalOnDeleteProduct);
+export const onSaveCategory = telefuncAction(async (...args: Parameters<typeof internalOnSaveCategory>) => { const result = await internalOnSaveCategory(...args); invalidatePublicCatalogCache(); return result; });
+export const onSetCategoryStatus = telefuncAction(async (...args: Parameters<typeof internalOnSetCategoryStatus>) => { const result = await internalOnSetCategoryStatus(...args); invalidatePublicCatalogCache(); return result; });
+export const onSetCategoryFeatured = telefuncAction(async (...args: Parameters<typeof internalOnSetCategoryFeatured>) => { const result = await internalOnSetCategoryFeatured(...args); invalidatePublicCatalogCache(); return result; });
+export const onSaveProduct = telefuncAction(async (...args: Parameters<typeof internalOnSaveProduct>) => { const result = await internalOnSaveProduct(...args); invalidatePublicCatalogCache(); return result; });
+export const onDeleteProduct = telefuncAction(async (...args: Parameters<typeof internalOnDeleteProduct>) => { const result = await internalOnDeleteProduct(...args); invalidatePublicCatalogCache(); return result; });
 
 type SupplierPresentationSkuInput = {
   id: number;
@@ -584,7 +585,7 @@ async function internalOnSaveSupplierProductPresentation(input: {
   return saved;
 }
 
-export const onSaveSupplierProductPresentation = telefuncAction(internalOnSaveSupplierProductPresentation);
+export const onSaveSupplierProductPresentation = telefuncAction(async (...args: Parameters<typeof internalOnSaveSupplierProductPresentation>) => { const result = await internalOnSaveSupplierProductPresentation(...args); invalidatePublicCatalogCache(); return result; });
 async function internalOnSaveProductSku(input: { id?: number; productId: number; name: string; price: string; originalPrice?: string | null; costPrice?: string | null; wholesaleTiers?: WholesaleTierInput[]; status: "ACTIVE" | "INACTIVE"; deliveryType: DeliveryType; fixedDeliveryContent?: string; physicalStock: number | null; minBuy: number; maxBuy: number; sort: number; translations?: ContentTranslations }) {
   const { db } = getAdminDb();
   if (!Number.isInteger(input.productId) || input.productId < 1) appError("PRODUCT_ID_INVALID");
@@ -640,6 +641,6 @@ async function internalOnDeleteProductSku(input: { id: number }) {
   return { id: input.id };
 }
 
-export const onSetProductStatus = telefuncAction(internalOnSetProductStatus);
-export const onSaveProductSku = telefuncAction(internalOnSaveProductSku);
-export const onDeleteProductSku = telefuncAction(internalOnDeleteProductSku);
+export const onSetProductStatus = telefuncAction(async (...args: Parameters<typeof internalOnSetProductStatus>) => { const result = await internalOnSetProductStatus(...args); invalidatePublicCatalogCache(); return result; });
+export const onSaveProductSku = telefuncAction(async (...args: Parameters<typeof internalOnSaveProductSku>) => { const result = await internalOnSaveProductSku(...args); invalidatePublicCatalogCache(); return result; });
+export const onDeleteProductSku = telefuncAction(async (...args: Parameters<typeof internalOnDeleteProductSku>) => { const result = await internalOnDeleteProductSku(...args); invalidatePublicCatalogCache(); return result; });

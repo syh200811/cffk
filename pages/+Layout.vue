@@ -1,4 +1,5 @@
 <template>
+  <NavigationFeedback />
   <SnowBackground v-if="isStorefront" />
   <div :class="isStorefront ? 'relative z-10' : undefined">
     <slot />
@@ -11,6 +12,7 @@ import { computed } from "vue";
 import { Toaster } from "vue-sonner";
 import { usePageContext } from "vike-vue/usePageContext";
 import SnowBackground from "@/components/storefront/SnowBackground.vue";
+import NavigationFeedback from "@/components/NavigationFeedback.vue";
 import "vue-sonner/style.css";
 import "./tailwind.css";
 

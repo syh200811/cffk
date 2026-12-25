@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { createDrizzleDb } from "@/database/drizzle";
 import { automaticDeliveryJob, customerAddress, discountCode, order, orderDelivery, productV2, productSku, supplierOrder } from "@/database/drizzle/schema";
 import { getProductSku } from "@/server/catalog/sku";
+import { invalidatePublicCatalogCache } from "@/server/catalog/public";
 import { appError } from "@/lib/app-error";
 import { BASE_CURRENCY, convertFromBaseMinor, convertToBaseMinor, formatMinor, isCurrencyCode, type CurrencyCode } from "@/lib/money";
 import { parseWholesaleTiers, resolveSkuOrderPricing } from "@/lib/wholesale-pricing";
@@ -122,6 +123,7 @@ async function resolveAddressSnapshot(db: ReturnType<typeof createDrizzleDb>, in
 
 
 export async function createOrder(database: D1Database, input: CreateOrderInput, ownerUserId: string | null): Promise<CreatedOrder> {
+  invalidatePublicCatalogCache();
   const db = createDrizzleDb(database);
   const productId = positiveInteger(input.productId, "PRODUCT_ID");
   const requestedQuantity = positiveInteger(input.quantity, "QUANTITY");
@@ -236,6 +238,7 @@ export type ConfirmOrderPaymentOptions = {
 };
 
 export async function confirmOrderPayment(database: D1Database, orderId: number, options: ConfirmOrderPaymentOptions = {}): Promise<PaymentConfirmationResult> {
+  invalidatePublicCatalogCache();
   const db = createDrizzleDb(database);
   const [record] = await db.select({ status: order.status, paymentStatus: order.paymentStatus, amount: order.amount, discountCodeId: order.discountCodeId, fulfillmentSource: order.fulfillmentSourceSnapshot, deliveryType: order.deliveryTypeSnapshot, productSkuId: order.productSkuId, quantity: order.quantity }).from(order).where(eq(order.id, orderId)).limit(1);
   if (!record) fail("ORDER_NOT_FOUND");

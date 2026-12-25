@@ -262,7 +262,26 @@ async function countAvailableCardStockBySku(db: ReturnType<typeof createDrizzleD
   return result?.count ?? 0;
 }
 
+// Short isolate cache: homepage TTFB was dominated by repeated catalog
+// queries. Stock shown may lag up to the TTL; order creation revalidates
+// stock server-side, so checkout correctness is unaffected.
+const CATALOG_CACHE_TTL_MS = 10_000;
+let catalogCache: { database: D1Database; value: PublicCatalog; expiresAt: number } | null = null;
+
+export function invalidatePublicCatalogCache() {
+  catalogCache = null;
+}
+
 export async function getPublicCatalog(database: D1Database): Promise<PublicCatalog> {
+  // Tests mutate the DB directly; only cache in production builds.
+  const cacheEnabled = import.meta.env?.PROD === true;
+  if (cacheEnabled && catalogCache && catalogCache.database === database && catalogCache.expiresAt > Date.now()) return catalogCache.value;
+  const value = await queryPublicCatalog(database);
+  catalogCache = { database, value, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
+  return value;
+}
+
+async function queryPublicCatalog(database: D1Database): Promise<PublicCatalog> {
   const db = createDrizzleDb(database);
   const [categories, products] = await Promise.all([
     db

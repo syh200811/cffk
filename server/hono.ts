@@ -89,6 +89,22 @@ function getApp() {
       });
     });
   }
+  // Client-side navigation fetches *.pageContext.json; a short private
+  // cache lets link prefetching (lib/navigation-prefetch) make taps feel
+  // instant. Checkout/payment pages are excluded so order state is fresh.
+  app.use(async (context, next) => {
+    await next();
+    const path = context.req.path;
+    if (
+      context.req.method === "GET" &&
+      path.endsWith(".pageContext.json") &&
+      !path.startsWith("/checkout/") &&
+      !path.startsWith("/payment-result/") &&
+      context.res.status === 200
+    ) {
+      context.res.headers.set("cache-control", "private, max-age=8");
+    }
+  });
   registerMediaRoutes(app);
   app.get("/api/security/turnstile", async (context) => {
     const config = getTurnstileConfig(env);

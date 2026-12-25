@@ -57,6 +57,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import Pagination from "@/components/ui/pagination/Pagination.vue";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
+import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onDeleteProduct, onGetCatalogAdminData, onSetProductStatus } from "@/server/catalog/admin.telefunc";
 
 
@@ -64,9 +65,9 @@ type ProductStatus = "DRAFT" | "ACTIVE" | "INACTIVE"; type Catalog = Awaited<Ret
 const columns: AdminTableColumn<Product>[] = [{ key: "name", label: "商品名称" }, { key: "categoryName", label: "分类" }, { key: "slug", label: "Slug" }, { key: "price", label: "价格" }, { key: "deliveryType", label: "发货方式" }, { key: "status", label: "状态" }];
 const pageContext = usePageContext();
 const productsPath = computed(() => `/${pageContext.routeParams.adminPath}/catalog/products`);
-const catalog = reactive<Catalog>({ items: [], total: 0, page: 1, pageSize: 10, categories: [] }); const filters = reactive<{ keyword?: string; categoryId?: number; status?: ProductStatus }>({}); const draftKeyword = ref(""); const draftCategoryId = ref<number | undefined>(); const loading = ref(false); const statusUpdatingId = ref<number | null>(null); const deleting = ref(false); const error = ref<string | null>(null); const catalogLoaded = ref(false); const deleteDialogOpen = ref(false); const productToDelete = ref<Product | null>(null);
+const catalog = reactive<Catalog>(getAdminListCache<Catalog>("admin-products") ?? { items: [], total: 0, page: 1, pageSize: 10, categories: [] }); const filters = reactive<{ keyword?: string; categoryId?: number; status?: ProductStatus }>({}); const draftKeyword = ref(""); const draftCategoryId = ref<number | undefined>(); const loading = ref(false); const statusUpdatingId = ref<number | null>(null); const deleting = ref(false); const error = ref<string | null>(null); const catalogLoaded = ref(false); const deleteDialogOpen = ref(false); const productToDelete = ref<Product | null>(null);
 onMounted(loadCatalog);
-async function loadCatalog() { loading.value = true; error.value = null; try { const result = await runTelefunc(() => onGetCatalogAdminData({ ...filters, page: catalog.page, pageSize: catalog.pageSize }), { notifyError: catalogLoaded.value }); Object.assign(catalog, result); catalogLoaded.value = true; } catch (cause) { if (!catalogLoaded.value) error.value = userErrorMessage(cause); } finally { loading.value = false; } }
+async function loadCatalog() { loading.value = true; error.value = null; try { const result = await runTelefunc(() => onGetCatalogAdminData({ ...filters, page: catalog.page, pageSize: catalog.pageSize }), { notifyError: catalogLoaded.value }); Object.assign(catalog, result); catalogLoaded.value = true; if (!filters.keyword && !filters.categoryId && !filters.status) setAdminListCache("admin-products", { ...result }); } catch (cause) { if (!catalogLoaded.value) error.value = userErrorMessage(cause); } finally { loading.value = false; } }
 function search() { filters.keyword = draftKeyword.value.trim() || undefined; filters.categoryId = draftCategoryId.value; catalog.page = 1; loadCatalog(); } function resetFilters() { draftKeyword.value = ""; draftCategoryId.value = undefined; filters.keyword = undefined; filters.categoryId = undefined; filters.status = undefined; catalog.page = 1; loadCatalog(); } function changePage(page: number) { catalog.page = page; loadCatalog(); } function changePageSize(size: number) { catalog.pageSize = size; catalog.page = 1; loadCatalog(); }
 function openQuick() { void navigate(`${productsPath.value}/new`); }
 function openEdit(id: number) { void navigate(`${productsPath.value}/${id}`); }
