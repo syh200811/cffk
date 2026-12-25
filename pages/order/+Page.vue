@@ -1,6 +1,6 @@
 <template>
-  <main class="min-h-screen bg-muted/30">
-    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]">
+  <main class="min-h-screen bg-transparent text-white">
+    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524]/75 text-white shadow-none backdrop-blur-md">
       <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <StorefrontBrand />
         <PublicNav />
@@ -10,7 +10,7 @@
     <section class="mx-auto max-w-6xl px-4 pb-12 pt-24 sm:px-6 sm:pb-16 sm:pt-28">
       <div class="mb-6">
         <h1 class="text-2xl font-semibold">{{ messages.guestOrders.title }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ messages.guestOrders.description }}</p>
+        <p class="mt-1 text-sm text-white/70">{{ messages.guestOrders.description }}</p>
         <p class="mt-3 max-w-2xl rounded-2xl border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground shadow-sm">{{ messages.guestOrders.lookup.hint }}</p>
       </div>
 

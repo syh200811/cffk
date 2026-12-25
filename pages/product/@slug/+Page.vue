@@ -1,10 +1,10 @@
 <template>
-  <main class="flex h-dvh flex-col overflow-hidden bg-muted/30">
-    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
+  <main class="flex h-dvh flex-col overflow-hidden bg-transparent text-white">
+    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524]/75 text-white shadow-none backdrop-blur-md"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
     <div class="mt-16 flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
         <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-3 text-[15px] sm:mb-5">
-          <BreadcrumbList class="text-foreground/70">
+          <BreadcrumbList class="text-white/80">
             <BreadcrumbItem>
               <BreadcrumbLink href="/">{{ messages.productCheckout.breadcrumbHome }}</BreadcrumbLink>
             </BreadcrumbItem>
@@ -16,7 +16,7 @@
             </template>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
-              <BreadcrumbPage class="max-w-52 truncate font-semibold text-foreground sm:max-w-md">{{ productName }}</BreadcrumbPage>
+              <BreadcrumbPage class="max-w-52 truncate font-semibold text-white sm:max-w-md">{{ productName }}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
@@ -29,21 +29,21 @@
             <div class="mt-4 sm:mt-5">
               <div class="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{{ productCategoryName || messages.productCheckout.defaultCategory }}</Badge>
-                <span v-if="data.soldCount !== null" class="text-[13px] text-muted-foreground">{{ t(messages.storefront.soldCount, { count: data.soldCount }) }}</span>
+                <span v-if="data.soldCount !== null" class="text-[13px] text-white/70">{{ t(messages.storefront.soldCount, { count: data.soldCount }) }}</span>
                 <Button v-if="productPopupNotice" type="button" variant="outline" size="sm" class="h-6 px-2 text-xs" @click="popupNoticeOpen = true">{{ messages.productCheckout.viewProductNotice }}</Button>
               </div>
               <h1 class="mt-2.5 text-[22px] font-semibold leading-snug tracking-normal sm:mt-3 sm:text-3xl">{{ productName }}</h1>
               <p class="mt-1.5 text-xl font-semibold text-orange-600 tabular-nums lg:hidden">{{ activeUnitPriceText }}<CurrencyHint /></p>
-              <p v-if="productSubtitle" class="mt-1.5 text-[15px] leading-6 text-muted-foreground">{{ productSubtitle }}</p>
+              <p v-if="productSubtitle" class="mt-1.5 text-[15px] leading-6 text-white/75">{{ productSubtitle }}</p>
             </div>
-            <section v-if="productDescription" class="mt-5 rounded-xl border bg-card p-4 sm:mt-6 sm:p-6">
+            <section v-if="productDescription" class="mt-5 rounded-xl border bg-card text-card-foreground p-4 sm:mt-6 sm:p-6">
               <h2 class="text-base font-semibold">{{ messages.productCheckout.productDetails }}</h2>
               <!-- `description` is sanitized server-side by sanitizeProductDescription(). -->
               <!-- eslint-disable vue/no-v-html -->
               <div ref="descriptionRef" class="product-rich-content mt-4 text-sm leading-7 text-foreground [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:text-[1.1rem] [&_h3]:font-semibold [&_img]:my-4 [&_img]:block [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-lg [&_img]:border [&_img]:transition-opacity [&_img]:hover:opacity-90 [&_li]:my-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6" @click="previewDescriptionImage" v-html="productDescription" />
               <!-- eslint-enable vue/no-v-html -->
             </section>
-            <section v-if="data.purchaseNote || deliveryHint" class="mt-5 rounded-xl border bg-muted/30 p-4 text-[15px] leading-6 sm:mt-6 sm:p-6">
+            <section v-if="data.purchaseNote || deliveryHint" class="mt-5 rounded-xl border bg-card text-card-foreground p-4 text-[15px] leading-6 sm:mt-6 sm:p-6">
               <h2 class="font-semibold">{{ messages.productCheckout.purchaseInstructions }}</h2>
               <div class="mt-3 grid gap-3 text-muted-foreground"><p v-if="data.purchaseNote" class="whitespace-pre-wrap">{{ purchaseNote }}</p><p v-if="deliveryHint" class="whitespace-pre-wrap">{{ deliveryHint }}</p></div>
             </section>

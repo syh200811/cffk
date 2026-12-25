@@ -1,12 +1,12 @@
 <template>
-  <main class="flex min-h-screen flex-col bg-violet-50/60 pb-[calc(4.25rem+env(safe-area-inset-bottom))] dark:bg-background sm:pb-0">
-    <header class="sticky top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]">
+  <main class="flex min-h-screen flex-col bg-transparent text-white pb-[calc(4.25rem+env(safe-area-inset-bottom))] sm:pb-0">
+    <header class="sticky top-0 z-50 border-b border-white/10 bg-[#0a0524]/75 text-white shadow-none backdrop-blur-md">
       <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-5">
         <a href="/" class="flex min-w-0 items-center gap-2.5" @click="onBrandClick">
           <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-12 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-black/5 sm:size-14" />
           <span class="min-w-0">
             <span class="block truncate text-base font-semibold leading-tight sm:text-lg">{{ site.name }}</span>
-            <span class="block max-w-[11rem] truncate text-xs leading-5 text-muted-foreground sm:max-w-md sm:text-[13px]">{{ localizedSubtitle || messages.storefront.heroTagline }}</span>
+            <span class="block max-w-[11rem] truncate text-xs leading-5 text-white/70 sm:max-w-md sm:text-[13px]">{{ localizedSubtitle || messages.storefront.heroTagline }}</span>
           </span>
         </a>
         <div class="flex shrink-0 items-center gap-2">
@@ -26,7 +26,7 @@
         </div>
       </div>
 
-      <section class="rounded-2xl border bg-card p-3 shadow-sm sm:p-5">
+      <section class="rounded-2xl border bg-card text-card-foreground p-3 shadow-sm sm:p-5">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex items-baseline gap-2">
             <h1 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.products }}</h1>
@@ -130,7 +130,7 @@
         </div>
       </section>
 
-      <section class="mt-3 rounded-2xl border bg-card p-4 shadow-sm sm:mt-4 sm:p-6">
+      <section class="mt-3 rounded-2xl border bg-card text-card-foreground p-4 shadow-sm sm:mt-4 sm:p-6">
         <h2 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.guideTitle }}</h2>
         <p class="mt-0.5 text-sm text-muted-foreground">{{ messages.storefront.guideSubtitle }}</p>
         <ol class="mt-3 grid gap-2.5 sm:grid-cols-3 sm:gap-3">
@@ -142,7 +142,7 @@
         </ol>
       </section>
 
-      <section class="mb-4 mt-3 rounded-2xl border bg-card p-4 shadow-sm sm:mb-6 sm:mt-4 sm:p-6">
+      <section class="mb-4 mt-3 rounded-2xl border bg-card text-card-foreground p-4 shadow-sm sm:mb-6 sm:mt-4 sm:p-6">
         <h2 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.faqTitle }}</h2>
         <p class="mt-0.5 text-sm text-muted-foreground">{{ messages.storefront.faqSubtitle }}</p>
         <div class="mt-2 divide-y sm:mt-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0">
