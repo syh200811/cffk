@@ -133,9 +133,10 @@ async function internalOnWaitOrderChange(input: {
   const context = getContext<TelefuncContext>();
   if (!context.env?.DB) appError("DATABASE_UNAVAILABLE");
   const userId = context.user?.id ?? null;
-  // One rate-limit hit per long-poll hang (~3/min), not per internal DB check.
+  // One rate-limit hit per long-poll hang (~7/min per tab at the 9s cap),
+  // not per internal DB check; LONG_POLL has its own 30/min allowance.
   await enforceOrderRequestRateLimit(context.env.DB, {
-    action: "QUERY",
+    action: "LONG_POLL",
     userId,
     clientIp: context.clientIp,
   });

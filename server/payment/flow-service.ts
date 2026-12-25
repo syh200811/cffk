@@ -1,4 +1,4 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { getContext } from "telefunc";
 import { createDrizzleDb } from "@/database/drizzle";
 import { card, order, productSku, productV2 } from "@/database/drizzle/schema";
@@ -82,7 +82,7 @@ export class PaymentFlowService {
     if (!isPaymentProviderAllowedForProduct(parseProductPaymentProviderIds(product?.paymentProviderIdsJson), provider.id)) appError("PAYMENT_PROVIDER_NOT_AVAILABLE");
     const channel = input.paymentChannel ?? provider.channels[0];
     if (provider.channels.length > 0 && (!channel || !provider.channels.includes(channel))) appError("PAYMENT_CHANNEL_INVALID");
-    const created = await createOrder(this.database, { ...input, locale, paymentChannel: channel, paymentProvider: provider.provider, paymentProviderId: provider.id, paymentProviderNameSnapshot: provider.name, allowPendingPayment: true } as CreateOrderInput, ownerUserId);
+    const created = await createOrder(this.database, { ...input, locale, paymentChannel: channel, paymentProvider: provider.provider, paymentProviderId: provider.id, paymentProviderNameSnapshot: provider.name, allowPendingPayment: true, clientIp: clientIp ?? null } as CreateOrderInput, ownerUserId);
     const logs = new PaymentLogService(this.database);
     if (created.amount === 0) {
       try {
@@ -135,7 +135,9 @@ export class PaymentFlowService {
 
     if (record.deliveryType === "CARD_AUTO") {
       if (record.productSkuId === null) appError("PRODUCT_SKU_NOT_AVAILABLE");
-      const [stock] = await db.select({ available: count() }).from(card).where(and(eq(card.productSkuId, record.productSkuId), eq(card.status, "UNUSED")));
+      // This order's own reserved cards count toward its stock; other
+      // orders' reservations do not.
+      const [stock] = await db.select({ available: count() }).from(card).where(and(eq(card.productSkuId, record.productSkuId), sql`(${card.status} = 'UNUSED' OR (${card.status} = 'RESERVED' AND ${card.orderId} = ${record.id}))`));
       if ((stock?.available ?? 0) < record.quantity) appError("PRODUCT_STOCK_NOT_ENOUGH");
     } else if ((record.deliveryType === "MANUAL" || record.deliveryType === "EXPRESS" || record.deliveryType === "FIXED_CARD") && !record.physicalStockReserved) {
       if (record.productSkuId === null) appError("PRODUCT_SKU_NOT_AVAILABLE");

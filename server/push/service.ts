@@ -70,10 +70,12 @@ async function policyChannels(database: D1Database, input: PushDispatchInput): P
 }
 
 async function recipients(database: D1Database, input: PushDispatchInput): Promise<PushRecipient[]> {
-  if (input.recipient) return [input.recipient];
+  // Username accounts carry an internal account.local placeholder address;
+  // mail must never be sent to it from any path.
+  if (input.recipient) return isUsernamePlaceholderEmail(input.recipient.address) ? [] : [input.recipient];
   if (input.messageType === "ADMIN") {
     const rows = await createDrizzleDb(database).select({ email: user.email }).from(adminBootstrap).innerJoin(user, eq(adminBootstrap.userId, user.id)).where(eq(adminBootstrap.id, 1));
-    return rows.filter((row) => isEmail(row.email)).map((row) => ({ type: "ADMIN" as const, address: row.email.trim() }));
+    return rows.filter((row) => isEmail(row.email) && !isUsernamePlaceholderEmail(row.email)).map((row) => ({ type: "ADMIN" as const, address: row.email.trim() }));
   }
   if (!input.orderId) return [];
   const [record] = await createDrizzleDb(database).select({ contactType: order.contactType, contactValue: order.contactValue }).from(order).where(eq(order.id, input.orderId)).limit(1);

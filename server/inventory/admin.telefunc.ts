@@ -9,7 +9,7 @@ import { getSiteSettings } from "@/server/site/public-settings";
 import { dateBoundaryInTimezone } from "@/lib/site-timezone";
 
 
-type CardStatus = "UNUSED" | "SOLD" | "DISABLED";
+type CardStatus = "UNUSED" | "RESERVED" | "SOLD" | "DISABLED";
 
 type CardAdminQuery = {
   productId?: number;
@@ -77,7 +77,7 @@ async function internalOnGetCardAdminData(input: CardAdminQuery = {}) {
   ].filter((condition): condition is NonNullable<typeof condition> => Boolean(condition));
   const where = conditions.length ? and(...conditions) : undefined;
 
-  const [rows, totals, products, allCards, availableCards, soldCards] = await Promise.all([
+  const [rows, totals, products, allCards, availableCards, reservedCards, soldCards] = await Promise.all([
     db
       .select({
         id: card.id,
@@ -106,6 +106,7 @@ async function internalOnGetCardAdminData(input: CardAdminQuery = {}) {
       .orderBy(asc(productV2.sort), asc(productV2.id)),
     db.select({ count: count() }).from(card),
     db.select({ count: count() }).from(card).where(eq(card.status, "UNUSED")),
+    db.select({ count: count() }).from(card).where(eq(card.status, "RESERVED")),
     db.select({ count: count() }).from(card).where(eq(card.status, "SOLD")),
   ]);
 
@@ -123,6 +124,7 @@ async function internalOnGetCardAdminData(input: CardAdminQuery = {}) {
     overview: {
       total: allCards[0]?.count ?? 0,
       available: availableCards[0]?.count ?? 0,
+      reserved: reservedCards[0]?.count ?? 0,
       sold: soldCards[0]?.count ?? 0,
     },
   };

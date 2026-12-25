@@ -11,7 +11,7 @@ import { CATEGORY_TRANSLATION_FIELDS, PRODUCT_TRANSLATION_FIELDS, SKU_TRANSLATIO
 import { formatWholesaleTiersForAdmin, normalizeWholesaleTiersInput, parseWholesaleTiers, serializeWholesaleTiers, type WholesaleTierInput } from "@/lib/wholesale-pricing";
 import { card, category, order, productV2, productSku, supplierBinding } from "@/database/drizzle/schema";
 import { assertSupplierSkuPublishable } from "@/server/supplier/eligibility";
-import { sanitizeProductPopupNotice } from "./product-description";
+import { sanitizeProductDescription, sanitizeProductPopupNotice } from "./product-description";
 import { invalidatePublicCatalogCache } from "./public";
 import { isProductImageUrl } from "@/lib/product-image";
 
@@ -118,7 +118,7 @@ function normalizeProductTranslations(input: unknown) {
   return normalizeTranslationFields(input, PRODUCT_TRANSLATION_FIELDS, (content) => ({
     name: content.name ? requiredText(content.name, "PRODUCT_NAME_REQUIRED", 120, "PRODUCT_NAME_TOO_LONG") : undefined,
     subtitle: content.subtitle ? optionalText(content.subtitle, 300, "PRODUCT_SUBTITLE_INVALID") ?? undefined : undefined,
-    description: content.description ? requiredText(content.description, "PRODUCT_DESCRIPTION_REQUIRED", 100_000, "PRODUCT_DESCRIPTION_TOO_LONG") : undefined,
+    description: content.description ? sanitizeProductDescription(requiredText(content.description, "PRODUCT_DESCRIPTION_REQUIRED", 100_000, "PRODUCT_DESCRIPTION_TOO_LONG")) ?? undefined : undefined,
     popupNotice: content.popupNotice ? sanitizeProductPopupNotice(content.popupNotice) ?? undefined : undefined,
   }));
 }
@@ -454,7 +454,7 @@ async function internalOnSaveProduct(input: {
     slug: await resolveUniqueProductSlug(db, input.slug, name, input.id),
     subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"),
     coverImage: resolveCoverImage(input.coverImage),
-    description: optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"),
+    description: sanitizeProductDescription(optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG") ?? ""),
     manualDeliveryHint: optionalText(input.manualDeliveryHint, 2_000, "PRODUCT_MANUAL_DELIVERY_HINT_INVALID"),
     purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"),
     popupNotice: sanitizeProductPopupNotice(input.popupNotice),
@@ -624,7 +624,7 @@ async function internalOnSaveSupplierProductPresentation(input: {
     const status = input.status === "ACTIVE" && boundSkuIds.has(sku.id) ? "ACTIVE" : sku.status;
     await db.update(productSku).set({ name: sku.name, price: sku.price, status, sort: sku.sort, translationsJson: sku.translationsJson, updatedAt: now }).where(and(eq(productSku.id, sku.id), eq(productSku.productId, input.id)));
   }
-  const [saved] = await db.update(productV2).set({ categoryId, name, slug: await resolveUniqueProductSlug(db, input.slug, name, input.id), subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"), coverImage: resolveCoverImage(input.coverImage), description: optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"), purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"), popupNotice: sanitizeProductPopupNotice(input.popupNotice), paymentProviderIdsJson: serializeProductPaymentProviderIds(paymentProviderIds), translationsJson: serializeContentTranslations(normalizeProductTranslations(input.translations), PRODUCT_TRANSLATION_FIELDS), status: input.status, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), updatedAt: now }).where(eq(productV2.id, input.id)).returning();
+  const [saved] = await db.update(productV2).set({ categoryId, name, slug: await resolveUniqueProductSlug(db, input.slug, name, input.id), subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"), coverImage: resolveCoverImage(input.coverImage), description: sanitizeProductDescription(optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG") ?? ""), purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"), popupNotice: sanitizeProductPopupNotice(input.popupNotice), paymentProviderIdsJson: serializeProductPaymentProviderIds(paymentProviderIds), translationsJson: serializeContentTranslations(normalizeProductTranslations(input.translations), PRODUCT_TRANSLATION_FIELDS), status: input.status, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), updatedAt: now }).where(eq(productV2.id, input.id)).returning();
   if (!saved) appError("PRODUCT_NOT_FOUND");
   return saved;
 }

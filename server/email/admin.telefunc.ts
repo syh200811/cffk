@@ -18,6 +18,7 @@ import {
   type SaveEmailProviderInput,
 } from "@/server/push/provider-definitions";
 import { requireAdmin } from "@/server/telefunc-context";
+import { isUsernamePlaceholderEmail } from "@/lib/username-account";
 import type { PushDispatchResult, PushScene } from "@/server/push/types";
 
 function getAdminContext() {
@@ -47,7 +48,9 @@ async function internalOnGetEmailProviders() {
       .orderBy(asc(pushChannelConfig.id)),
     db.select({ email: user.email }).from(user).where(eq(user.id, adminUserId)).limit(1),
   ]);
-  return { adminEmail: admin?.email ?? "", providers: records.map((record) => {
+  // A username admin's account.local placeholder is not a real inbox; leave
+  // the test-mail recipient empty instead of pre-filling an undeliverable one.
+  return { adminEmail: admin?.email && !isUsernamePlaceholderEmail(admin.email) ? admin.email : "", providers: records.map((record) => {
     if (record.provider !== "API" && record.provider !== "SMTP" && record.provider !== "CLOUDFLARE") {
       return { id: record.id, provider: record.provider, name: record.name, isEnabled: record.isEnabled, updatedAt: record.updatedAt, values: {}, configuredSecrets: [], configurationError: true };
     }
@@ -190,7 +193,7 @@ function testDeliveryError(result: PushDispatchResult) {
 async function sendTestEmail(input: { to: string; customContent?: string; providerConfigId?: number }) {
   const { database, runtime, adminUserId } = getAdminContext();
   const recipient = input.to.trim();
-  if (!isJsonFormEmail(recipient)) appError("EMAIL_RECIPIENT_INVALID");
+  if (!isJsonFormEmail(recipient) || isUsernamePlaceholderEmail(recipient)) appError("EMAIL_RECIPIENT_INVALID");
 
   const settings = await getSiteSettings(database);
   const results = await dispatchPush(database, runtime, { scene: "TEST", messageType: "ADMIN", recipient: { type: "ADMIN", address: recipient }, source: `admin:test:${adminUserId}:${crypto.randomUUID()}`, providerConfigId: input.providerConfigId, variables: { siteName: settings.siteName, sentAt: formatDateInTimezone(new Date(), settings.timezone, { dateStyle: "medium", timeStyle: "medium" }), customContent: input.customContent?.trim() || "这是一封测试邮件。" } });

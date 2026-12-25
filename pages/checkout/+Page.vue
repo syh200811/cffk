@@ -72,12 +72,16 @@
               </div>
             </div>
             <OrderProgress v-else-if="order.paymentStatus === 'PAID'" :order="order" />
-            <Alert v-else><AlertTitle>{{ messages.checkout.closedTitle }}</AlertTitle><AlertDescription>{{ messages.checkout.closedDescription }}</AlertDescription></Alert>
+            <div v-else class="grid justify-items-center gap-4 border-t pt-6 text-center">
+              <Alert class="w-full text-left"><AlertTitle>{{ messages.checkout.closedTitle }}</AlertTitle><AlertDescription>{{ messages.checkout.closedDescription }}</AlertDescription></Alert>
+              <Button as-child size="lg" class="w-full max-w-72"><a href="/">{{ messages.common.backHome }}</a></Button>
+            </div>
+            <p v-if="connectionLost" class="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{{ messages.common.connectionLost }}</p>
           </template>
           <p v-else class="py-16 text-center text-sm text-muted-foreground">{{ messages.checkout.loading }}</p>
         </CardContent>
         <CardFooter v-if="order" class="justify-end gap-3 border-t pt-5">
-          <Button v-if="order.paymentStatus === 'UNPAID' && isQrPaymentOrder(order)" variant="outline" :disabled="resuming" @click="resumePayment">{{ resuming ? messages.checkout.regenerating : messages.checkout.regenerateQrCode }}</Button>
+          <Button v-if="order.paymentStatus === 'UNPAID' && order.status === 'PENDING' && (isQrPaymentOrder(order) || isManualQrOrder(order))" variant="outline" :disabled="resuming" @click="resumePayment">{{ resuming ? messages.checkout.regenerating : messages.checkout.regenerateQrCode }}</Button>
           <Button as-child><a :href="orderHref">{{ messages.checkout.viewOrder }}</a></Button>
         </CardFooter>
       </Card>
@@ -90,6 +94,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { toast } from "vue-sonner";
 
 import PaymentQrCode from "@/components/PaymentQrCode.vue";
 import OrderProgress from "@/components/storefront/OrderProgress.vue";
@@ -127,6 +132,7 @@ const resuming = ref(false);
 const confirmingCancel = ref(false);
 const cancelling = ref(false);
 const cancelError = ref<string | null>(null);
+const connectionLost = ref(false);
 const nowMs = ref(Date.now());
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 const canCancel = computed(() => !!order.value && canBuyerCancelOrder(order.value));
@@ -175,6 +181,8 @@ function startPolling() {
     getOrder: () => order.value,
     wait: (version) => runTelefunc(() => onWaitOrderChange({ ...queryInput(), version }), { notifyError: false }),
     onOrder: (record) => applyOrder(record),
+    onConnectionLost: () => { connectionLost.value = true; },
+    onRecovered: () => { connectionLost.value = false; },
   });
 }
 function onVisibilityChange() {
@@ -184,7 +192,7 @@ function onVisibilityChange() {
 function stopPolling() { stopWatch?.(); stopWatch = undefined; }
 function applyOrder(record: PublicOrder) {
   order.value = record;
-  if (!shouldPollOrder(record)) stopPolling();
+  if (!shouldPollOrder(record)) { connectionLost.value = false; stopPolling(); }
   if (record.paymentStatus !== "UNPAID" || record.status === "CLOSED") { qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
 }
 async function refreshOrder() {
@@ -199,8 +207,8 @@ async function resumePayment() {
   try {
     const payment = await runTelefunc(() => onResumeOrderPayment(queryInput()), { notifyError: false });
     if (payment.payment?.mode === "qr" && (payment.payment.qrCode || payment.payment.qrImage)) { qrCode.value = payment.payment.qrCode ?? ""; qrImage.value = payment.payment.qrImage ?? ""; notice.value = payment.payment.notice ?? ""; payableAmount.value = payment.payment.payableAmount ?? null; try { if (payment.payment.qrCode) sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode); if (payment.payment.qrImage) sessionStorage.setItem(`payment-qrimg:${payment.orderNo}`, payment.payment.qrImage); if (payment.payment.notice) sessionStorage.setItem(`payment-notice:${payment.orderNo}`, payment.payment.notice); if (payment.payment.payableAmount) sessionStorage.setItem(`payment-payable:${payment.orderNo}`, String(payment.payment.payableAmount)); } catch { /* Session storage is optional. */ } return; }
-    error.value = messages.value.checkout.errors.qrCodeFailed;
-  } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.errors.qrCodeFailed); } finally { resuming.value = false; }
+    toast.error(messages.value.checkout.errors.qrCodeFailed);
+  } catch (cause) { toast.error(userErrorMessage(cause, messages.value.checkout.errors.qrCodeFailed)); } finally { resuming.value = false; }
 }
 function paymentStatusLabel(status: PublicOrder["paymentStatus"]) { return { UNPAID: messages.value.checkout.paymentStatus.unpaid, PAID: messages.value.checkout.paymentStatus.paid, FAILED: messages.value.checkout.paymentStatus.failed }[status]; }
 function isQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY" || (record.paymentProvider === "ALIPAY" && record.paymentChannel === "face_to_face"); }
@@ -215,7 +223,7 @@ async function claimPaid() {
   try {
     const result = await runTelefunc(() => onClaimOrderPaid(queryInput()), { notifyError: false });
     order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt }; startPolling();
-  } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed); } finally { claiming.value = false; }
+  } catch (cause) { toast.error(userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed)); } finally { claiming.value = false; }
 }
 async function cancelOrder() {
   if (!order.value || cancelling.value) return;

@@ -11,6 +11,7 @@ import { getDrizzleDb } from "../database/drizzle";
 import { schema } from "../database/drizzle/schema";
 import { dispatchPush } from "./push/service";
 import { allowPasswordResetRequest } from "./auth/reset-rate-limit";
+import { createBetterAuthRateLimitStorage } from "./auth/rate-limit-storage";
 import { verifyTurnstileToken } from "./security/turnstile";
 import { requestEmailChange } from "./auth/email-change";
 import { AUTH_SESSION_CONFIG, clearStaleDontRememberOnSignIn } from "./auth/session-policy";
@@ -101,6 +102,19 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
   return {
     secret: env.BETTER_AUTH_SECRET,
     ...(publicOrigin ? { baseURL: publicOrigin } : {}),
+    advanced: {
+      ipAddress: {
+        // Behind Cloudflare only cf-connecting-ip is trustworthy;
+        // x-forwarded-for (the Better Auth default) can be spoofed by
+        // clients and would let attackers rotate rate-limit buckets.
+        ipAddressHeaders: ["cf-connecting-ip"],
+      },
+    },
+    // Persist rate limits in D1 (existing orderRequestRateLimit table)
+    // instead of per-isolate memory, which resets on every cold start.
+    ...(runtimeEnv?.DB
+      ? { rateLimit: { customStorage: createBetterAuthRateLimitStorage(runtimeEnv.DB) } }
+      : {}),
     database: drizzleAdapter(getDrizzleDb(runtime), {
       provider: "sqlite",
       schema: {

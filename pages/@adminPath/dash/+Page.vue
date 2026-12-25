@@ -3,7 +3,7 @@
     <AdminPageHeader />
 
     <p class="text-xl font-semibold sm:text-2xl">
-      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认 {{ data.metrics.pendingConfirmOrders }} 单 · 待发货 {{ data.metrics.pendingDeliveryOrders }} 单
+      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认 {{ pendingConfirmOrders }} 单 · 待发货 {{ pendingDeliveryOrders }} 单
     </p>
 
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -121,7 +121,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import { BadgeCheckIcon, ChevronDownIcon, PackageIcon, PlusCircleIcon, StoreIcon } from "@lucide/vue";
@@ -140,13 +140,41 @@ import {
 } from "@/components/ui/chart";
 import { formatDashboardTrendDate, type DashboardOrderTrendPoint, type DashboardTrendRange } from "@/lib/dashboard-trend";
 import { useSiteTimezone } from "@/lib/site-timezone";
+import { runTelefunc } from "@/lib/telefunc-client";
+import { onGetAdminOrders } from "@/server/order/admin.telefunc";
 import type { Data } from "./+data.server";
 
 const data = useData<Data>();
 const pageContext = usePageContext();
 const basePath = `/${pageContext.routeParams.adminPath}`;
+// 徽标数字单独存一份，页面重新可见和每 30 秒静默刷新，不用整页重载。
+const pendingConfirmOrders = ref(data.metrics.pendingConfirmOrders);
+const pendingDeliveryOrders = ref(data.metrics.pendingDeliveryOrders);
+let badgeRefreshInFlight = false;
+let badgeRefreshTimer: ReturnType<typeof setInterval> | undefined;
+async function refreshBadges() {
+  if (badgeRefreshInFlight || document.visibilityState === "hidden") return;
+  badgeRefreshInFlight = true;
+  try {
+    const [confirm, delivery] = await Promise.all([
+      runTelefunc(() => onGetAdminOrders({ page: 1, pageSize: 1, awaitingConfirmation: true }), { notifyError: false }),
+      runTelefunc(() => onGetAdminOrders({ page: 1, pageSize: 1, awaitingDelivery: true }), { notifyError: false }),
+    ]);
+    pendingConfirmOrders.value = confirm.total;
+    pendingDeliveryOrders.value = delivery.total;
+  } catch { /* 静默刷新失败就保留旧数字，下次再试。 */ } finally { badgeRefreshInFlight = false; }
+}
+function onVisibilityChange() { if (document.visibilityState === "visible") void refreshBadges(); }
+onMounted(() => {
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  badgeRefreshTimer = setInterval(() => void refreshBadges(), 30_000);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", onVisibilityChange);
+  if (badgeRefreshTimer) clearInterval(badgeRefreshTimer);
+});
 const quickActions = computed(() => [
-  { label: "确认到账 / 发货", hint: `待确认 ${data.metrics.pendingConfirmOrders} 单 · 待发货 ${data.metrics.pendingDeliveryOrders} 单`, href: `${basePath}/orders?todo=1`, icon: BadgeCheckIcon, badge: data.metrics.pendingConfirmOrders + data.metrics.pendingDeliveryOrders },
+  { label: "确认到账 / 发货", hint: `待确认 ${pendingConfirmOrders.value} 单 · 待发货 ${pendingDeliveryOrders.value} 单`, href: `${basePath}/orders?todo=1`, icon: BadgeCheckIcon, badge: pendingConfirmOrders.value + pendingDeliveryOrders.value },
   { label: "上架商品", hint: "添加一个新商品", href: `${basePath}/catalog/products/new`, icon: PlusCircleIcon, badge: 0 },
   { label: "我的商品", hint: "看商品、改价格库存", href: `${basePath}/catalog/products`, icon: PackageIcon, badge: 0 },
   { label: "看商城", hint: "买家看到的样子", href: "/", icon: StoreIcon, badge: 0 },

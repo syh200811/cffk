@@ -44,6 +44,17 @@ function getWaitUntil(context: Context): ((promise: Promise<unknown>) => void) |
 
 function getApp() {
   const app = new Hono<{ Bindings: Record<string, unknown> & { DB: D1Database } }>();
+  // Baseline security headers on every Worker response. The CSP is limited
+  // to frame-ancestors so custom code, snow effects and images keep working.
+  app.use(async (context, next) => {
+    await next();
+    const headers = context.res.headers;
+    if (!headers.has("x-content-type-options")) headers.set("x-content-type-options", "nosniff");
+    if (!headers.has("referrer-policy")) headers.set("referrer-policy", "strict-origin-when-cross-origin");
+    const csp = headers.get("content-security-policy");
+    if (!csp) headers.set("content-security-policy", "frame-ancestors 'self'");
+    else if (!/(^|;)\s*frame-ancestors\b/i.test(csp)) headers.set("content-security-policy", `${csp.replace(/;\s*$/, "")}; frame-ancestors 'self'`);
+  });
   app.onError(async (error, context) => {
     await reportUnexpectedRequestError("hono", error, context.req.raw);
     if (context.req.path.startsWith("/api/payments/")) return context.text("failure", 500);
@@ -81,15 +92,28 @@ function getApp() {
   app.post("/api/suppliers/dujiao-next/callback/:accountId", async (context) => handleDujiaoSupplierCallback(context.env.DB, context.req.param("accountId"), context.req.raw));
   for (const [path, dataUri] of [[LOGO_CAT_URL, LOGO_CAT_DATA_URI], [BG_SNOW_CAT_URL, BG_SNOW_CAT_DATA_URI], [SUPPORT_QR_URL, SUPPORT_QR_DATA_URI]] as const) {
     app.get(path, (context) => {
+      const etag = `"${path}"`;
+      const cacheControl = "public, max-age=31536000, immutable";
+      const ifNoneMatch = context.req.header("if-none-match");
+      if (ifNoneMatch && ifNoneMatch.split(",").some((candidate) => {
+        const tag = candidate.trim().replace(/^W\//i, "");
+        return tag === "*" || tag === etag;
+      })) {
+        return context.body(null, 304, { "cache-control": cacheControl, etag });
+      }
       const bytes = brandImageBytes(path, dataUri);
       return context.body(bytes.buffer as ArrayBuffer, 200, {
         "content-type": "image/jpeg",
         "content-length": String(bytes.length),
-        "cache-control": "public, max-age=31536000, immutable",
-        etag: `"${path}"`,
+        "cache-control": cacheControl,
+        etag,
       });
     });
   }
+  app.get("/favicon.ico", (context) => {
+    context.header("cache-control", "public, max-age=86400");
+    return context.redirect(LOGO_CAT_URL, 302);
+  });
   // Client-side navigation fetches *.pageContext.json; a short private
   // cache lets link prefetching (lib/navigation-prefetch) make taps feel
   // instant. Checkout/payment pages are excluded so order state is fresh.

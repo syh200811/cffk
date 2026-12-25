@@ -19,19 +19,32 @@ export async function allocateCardsForPaidOrder(database: D1Database, orderId: n
   if (existing.length > count) appError("CARD_DELIVERY_COUNT_MISMATCH");
   const missingCount = count - existing.length;
 
-  const candidates = await db
+  // Cards reserved for this order at checkout are claimed first; only the
+  // remainder (legacy orders placed before reservation existed, or a partial
+  // retry) is filled from the free UNUSED pool.
+  const reserved = await db
     .select({ id: card.id })
     .from(card)
-    .where(and(eq(card.productSkuId, productSkuId), eq(card.status, "UNUSED")))
-    .orderBy(asc(card.id))
-    .limit(missingCount);
-  if (candidates.length < missingCount) appError("CARD_INVENTORY_SHORTAGE");
+    .where(and(eq(card.orderId, orderId), eq(card.status, "RESERVED")))
+    .orderBy(asc(card.id));
+  if (reserved.length > missingCount) appError("CARD_DELIVERY_COUNT_MISMATCH");
 
-  const candidateIds = candidates.map((item) => item.id);
+  const fillCount = missingCount - reserved.length;
+  const candidates = fillCount > 0
+    ? await db
+      .select({ id: card.id })
+      .from(card)
+      .where(and(eq(card.productSkuId, productSkuId), eq(card.status, "UNUSED")))
+      .orderBy(asc(card.id))
+      .limit(fillCount)
+    : [];
+  if (candidates.length < fillCount) appError("CARD_INVENTORY_SHORTAGE");
+
+  const candidateIds = [...reserved.map((item) => item.id), ...candidates.map((item) => item.id)];
   const now = Date.now();
   try {
     await database.batch([
-      database.prepare(`UPDATE card SET status = 'SOLD', orderId = ?, soldAt = ?, updatedAt = ? WHERE id IN (${candidateIds.map(() => "?").join(",")}) AND status = 'UNUSED'`).bind(orderId, now, now, ...candidateIds),
+      database.prepare(`UPDATE card SET status = 'SOLD', orderId = ?, soldAt = ?, updatedAt = ? WHERE id IN (${candidateIds.map(() => "?").join(",")}) AND ((status = 'RESERVED' AND orderId = ?) OR status = 'UNUSED')`).bind(orderId, now, now, ...candidateIds, orderId),
       database.prepare("INSERT INTO transactionGuard (id, value) VALUES (1, CASE WHEN changes() = ? THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET value = excluded.value").bind(missingCount),
     ]);
   } catch {
@@ -42,6 +55,7 @@ export async function allocateCardsForPaidOrder(database: D1Database, orderId: n
   return allocated;
 }
 
+/** Cards a new order can still reserve; RESERVED cards are already spoken for. */
 export async function countAvailableCards(database: D1Database, productSkuId: number) {
   const db = createDrizzleDb(database);
   const [result] = await db

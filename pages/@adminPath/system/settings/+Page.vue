@@ -2,15 +2,29 @@
   <section class="flex w-full flex-col gap-6">
     <AdminPageHeader />
 
+    <a :href="paymentsPath" class="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-muted/50">
+      <span class="grid gap-1">
+        <span class="text-base font-semibold">收款设置</span>
+        <span class="text-sm text-muted-foreground">微信 / 支付宝收款码、支付渠道都在这里改</span>
+      </span>
+      <span class="shrink-0 text-sm font-medium text-primary">去设置 →</span>
+    </a>
+
     <Alert v-if="error" variant="destructive">
-      <AlertTitle>操作未完成</AlertTitle>
-      <AlertDescription>{{ error }}</AlertDescription>
+      <AlertTitle>{{ loadFailed ? "设置加载失败" : "操作未完成" }}</AlertTitle>
+      <AlertDescription class="grid gap-2">
+        <span>{{ error }}{{ loadFailed ? " 页面里可能不是最新设置，已禁用保存，避免覆盖。" : "" }}</span>
+        <Button v-if="loadFailed" type="button" variant="outline" size="sm" class="w-fit" :disabled="loading" @click="loadSettings">{{ loading ? "加载中..." : "重新加载" }}</Button>
+      </AlertDescription>
     </Alert>
 
     <div>
       <form id="site-settings-form" class="border-t" novalidate @submit.prevent="saveSettings">
         <div class="px-6 py-6">
           <FieldGroup class="gap-5">
+            <details class="group rounded-lg border">
+              <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">高级：多语言内容（一般不用改）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+              <div class="border-t p-4">
             <FieldSet class="gap-4">
               <FieldLegend>多语言内容</FieldLegend>
               <Field>
@@ -19,9 +33,14 @@
                 <FieldDescription>切换语言只影响副标题、首页公告、页脚文案和下单提示；留空时回退到简体中文。其他设置对所有语言生效。</FieldDescription>
               </Field>
             </FieldSet>
+              </div>
+            </details>
 
             <FieldSeparator />
 
+            <details class="group rounded-lg border">
+              <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">高级：结算货币（一般不用改）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+              <div class="border-t p-4">
             <FieldSet class="gap-4">
               <FieldLegend>结算货币</FieldLegend>
               <div class="flex flex-wrap items-center justify-between gap-4 rounded-md border p-4">
@@ -29,10 +48,12 @@
                   <p class="text-sm font-medium">当前货币 {{ currencyLabel(currency) }}</p>
                   <p class="text-xs text-muted-foreground">当前汇率：{{ currentRateText }}</p>
                 </div>
-                <Button type="button" variant="destructive" @click="openCurrencyDialog">切换货币</Button>
+                <Button type="button" variant="destructive" :disabled="loadFailed" @click="openCurrencyDialog">切换货币</Button>
               </div>
               <FieldDescription>商品价格仍以人民币录入，全站展示价格和结算金额按上方汇率换算。切换只影响新订单，历史订单保留下单时的汇率。</FieldDescription>
             </FieldSet>
+              </div>
+            </details>
 
             <FieldSeparator />
 
@@ -221,6 +242,9 @@
 
             <FieldSeparator />
 
+            <details class="group rounded-lg border">
+              <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">高级：自定义代码（一般不用改）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+              <div class="border-t p-4">
             <FieldSet class="gap-4">
               <FieldLegend>自定义代码</FieldLegend>
               <FieldDescription>保存后将注入所有前台页面（不包含后台管理、后台登录和初始化页）。请仅填写可信代码，切勿包含密钥、令牌或敏感数据。</FieldDescription>
@@ -244,11 +268,13 @@
                 </VeeField>
               </div>
             </FieldSet>
+              </div>
+            </details>
           </FieldGroup>
         </div>
 
         <div class="flex justify-end border-t px-6 py-4">
-          <Button type="submit" :disabled="loading">{{ loading ? "保存中..." : "保存设置" }}</Button>
+          <Button type="submit" :disabled="loading || loadFailed">{{ loading ? "保存中..." : "保存设置" }}</Button>
         </div>
       </form>
     </div>
@@ -306,6 +332,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from "vue";
+import { usePageContext } from "vike-vue/usePageContext";
 
 import MediaPickerDialog from "@/components/admin/MediaPickerDialog.vue";
 
@@ -453,7 +480,9 @@ const noticePopupModeDescription = computed(() => {
 function setNoticePopupMode(value: unknown) {
   if (value === "off" || value === "once" || value === "always") noticePopupMode.value = value;
 }
+const paymentsPath = `/${usePageContext().routeParams.adminPath}/system/payments`;
 const loading = ref(false);
+const loadFailed = ref(false);
 const error = ref<string | null>(null);
 const mediaPickerTarget = ref<"logo" | "logoIcon" | null>(null);
 
@@ -583,6 +612,7 @@ function syncTranslations(settings: Awaited<ReturnType<typeof onGetSiteSettings>
 
 async function loadSettings() {
   loading.value = true;
+  loadFailed.value = false;
   error.value = null;
   try {
     const settings = await runTelefunc(() => onGetSiteSettings(), { notifyError: false });
@@ -590,6 +620,7 @@ async function loadSettings() {
     syncTranslations(settings);
     syncCurrency(settings);
   } catch (cause) {
+    loadFailed.value = true;
     error.value = userErrorMessage(cause);
   } finally {
     loading.value = false;
@@ -597,6 +628,7 @@ async function loadSettings() {
 }
 
 const saveSettings = handleSubmit(async (values) => {
+  if (loadFailed.value) return;
   loading.value = true;
   error.value = null;
   try {

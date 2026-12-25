@@ -20,11 +20,16 @@
           <template v-if="order">
             <div class="flex items-center justify-between gap-4 rounded-md border p-4"><span>{{ messages.paymentResult.orderStatus }}</span><Badge :variant="statusVariant(order.status)">{{ statusLabel(order.status) }}</Badge></div>
             <div class="grid gap-3 border-y py-4"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.orderNumber }}</span><span class="font-mono text-xs">{{ order.orderNo }}</span></div><div v-if="order.skuName" class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.sku }}</span><span>{{ order.skuName }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.amount }}</span><span>{{ order.amount }}<CurrencyHint :currency="order.currency" /></span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.paymentStatusLabel }}</span><span>{{ paymentStatusLabel(order.paymentStatus) }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.deliveryStatusLabel }}</span><span>{{ deliveryStatusLabel(order.deliveryStatus) }}</span></div></div>
-            <OrderProgress v-if="order.buyerClaimedPaidAt || order.paymentStatus === 'PAID' || order.deliveries.length" :order="order" />
+            <template v-if="order.status === 'CLOSED'">
+              <Alert><AlertTitle>{{ messages.paymentResult.closedTitle }}</AlertTitle><AlertDescription>{{ messages.paymentResult.closedDescription }}</AlertDescription></Alert>
+              <Button as-child class="w-full"><a href="/">{{ messages.common.backHome }}</a></Button>
+            </template>
+            <OrderProgress v-else-if="order.buyerClaimedPaidAt || order.paymentStatus === 'PAID' || order.deliveries.length" :order="order" />
             <template v-else>
               <p class="text-muted-foreground">{{ messages.paymentResult.pendingDelivery }}</p>
               <p class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepPending }}</p>
             </template>
+            <p v-if="connectionLost" class="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{{ messages.common.connectionLost }}</p>
           </template>
         </CardContent>
         <CardFooter class="flex justify-between gap-3">
@@ -68,6 +73,7 @@ const { messages } = useStorefrontPreferences();
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user?: PublicUser | null };
 const order = ref<PublicOrder | null>(null);
 const refreshing = ref(false);
+const connectionLost = ref(false);
 const error = ref<string | null>(null);
 const email = ref<string | undefined>();
 const orderPageHref = computed(() => data.orderNo ? `/order?orderNo=${encodeURIComponent(data.orderNo)}` : "/order");
@@ -102,6 +108,7 @@ async function refreshOrder() {
       return;
     }
     order.value = result;
+    connectionLost.value = false;
     if (shouldPollOrder(result)) startPolling(); else stopPolling();
   } catch (cause) {
     error.value = userErrorMessage(cause, messages.value.paymentResult.hints.refreshFailed);
@@ -115,7 +122,9 @@ function startPolling() {
   stopWatch = startOrderLongPoll<PublicOrder>({
     getOrder: () => order.value,
     wait: (version) => runTelefunc(() => onWaitOrderChange({ orderNo: data.orderNo, ...(email.value ? { email: email.value } : {}), version }), { notifyError: false }),
-    onOrder: (record) => { order.value = record; if (!shouldPollOrder(record)) stopPolling(); },
+    onOrder: (record) => { order.value = record; if (!shouldPollOrder(record)) { connectionLost.value = false; stopPolling(); } },
+    onConnectionLost: () => { connectionLost.value = true; },
+    onRecovered: () => { connectionLost.value = false; },
   });
 }
 function stopPolling() { stopWatch?.(); stopWatch = undefined; }

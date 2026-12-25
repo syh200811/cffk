@@ -112,20 +112,42 @@
 
 
 
+              <div class="flex flex-wrap items-center gap-2 border-t pt-4">
+                <span class="text-xs text-muted-foreground">{{ messages.common.orderCode }}</span>
+                <span class="font-mono text-lg font-bold tracking-[0.15em]">{{ result.shortCode }}</span>
+                <Button size="sm" variant="outline" @click="copyText(result.shortCode, 'code')">{{ copied === 'code' ? messages.common.copied : messages.common.copy }}</Button>
+              </div>
               <div v-if="result.deliveries.length" class="min-w-0 border-t pt-6">
-                <p class="mb-3 font-medium">{{ messages.guestOrders.detail.deliveryContents }}</p>
-                <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-4 font-mono text-xs leading-6">{{ result.deliveries.join("\n") }}</pre>
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <p class="font-medium">{{ messages.guestOrders.detail.deliveryContents }}</p>
+                  <Button size="sm" variant="outline" @click="copyText(result.deliveries.join('\n'), 'delivery')">{{ copied === 'delivery' ? messages.common.copied : messages.common.copyDelivery }}</Button>
+                </div>
+                <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-4 font-mono text-base leading-7">{{ result.deliveries.join("\n") }}</pre>
               </div>
               <Alert v-else-if="result.paymentStatus === 'PAID'">
                 <AlertTitle>{{ messages.guestOrders.detail.awaitingDeliveryTitle }}</AlertTitle>
                 <AlertDescription>{{ messages.guestOrders.detail.awaitingDeliveryDescription }}</AlertDescription>
               </Alert>
             </CardContent>
-            <CardFooter v-if="result.paymentStatus === 'UNPAID'" class="justify-end border-t pt-5">
+            <CardFooter v-if="result.status === 'CLOSED'" class="flex-col items-stretch gap-3 border-t pt-5 sm:flex-row sm:items-center">
+              <Alert class="flex-1 text-left"><AlertTitle>{{ messages.common.closedOrderTitle }}</AlertTitle><AlertDescription>{{ messages.common.closedOrderDescription }}</AlertDescription></Alert>
+              <Button as-child class="shrink-0"><a href="/">{{ messages.common.backHome }}</a></Button>
+            </CardFooter>
+            <CardFooter v-else-if="result.paymentStatus === 'UNPAID'" class="justify-end border-t pt-5">
               <Button v-if="isFaceToFacePayment" as-child><a :href="`/checkout?orderNo=${encodeURIComponent(result.orderNo)}`">{{ messages.guestOrders.payment.goToPayment }}</a></Button><Button v-else :disabled="resumingPayment" @click="resumePayment">{{ resumingPayment ? messages.guestOrders.payment.generating : messages.guestOrders.payment.resume }}</Button>
             </CardFooter>
           </Card>
 
+          <Card v-else-if="searchNotFound" class="h-full w-full overflow-hidden">
+            <CardContent class="grid min-h-64 place-items-center p-8 text-center">
+              <div class="max-w-sm">
+                <SearchIcon class="mx-auto size-8 text-muted-foreground" />
+                <h2 class="mt-4 font-medium">{{ messages.guestOrders.list.searchEmptyTitle }}</h2>
+                <p class="mt-2 text-sm leading-6 text-muted-foreground">{{ messages.guestOrders.list.searchEmptyDescription }}</p>
+                <Button v-if="guestGroups.length" type="button" variant="outline" size="sm" class="mt-4" @click="searchNotFound = false">{{ messages.guestOrders.back }}</Button>
+              </div>
+            </CardContent>
+          </Card>
           <Card v-else class="h-full w-full overflow-hidden lg:flex lg:min-h-0 lg:flex-col">
             <CardHeader class="border-b">
               <CardDescription>{{ messages.guestOrders.list.eyebrow }}</CardDescription>
@@ -223,10 +245,24 @@ const requestedOrderNo = (typeof rawOrderNo === "string" ? rawOrderNo : "").trim
 const result = ref<PublicOrder | null>(null);
 const error = ref<string | null>(null);
 const resumingPayment = ref(false);
+const copied = ref<"code" | "delivery" | null>(null);
+const searchNotFound = ref(false);
+async function copyText(text: string, kind: "code" | "delivery") {
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = kind;
+    setTimeout(() => { if (copied.value === kind) copied.value = null; }, 2000);
+  } catch { /* Clipboard may be unavailable; the text stays visible. */ }
+}
 const guestGroups = ref<GuestGroup[]>([]);
 const orderSidebar = ref<HTMLElement | null>(null);
 const sidebarHeight = ref<number | null>(null);
-const rightPanelStyle = computed(() => sidebarHeight.value === null ? undefined : { minHeight: `${sidebarHeight.value}px`, height: `${sidebarHeight.value}px` });
+const isLgViewport = ref(false);
+let lgMediaQuery: MediaQueryList | null = null;
+function syncLgViewport() { isLgViewport.value = lgMediaQuery?.matches ?? false; }
+// Fixed height matching the sidebar only makes sense side-by-side (lg);
+// on phones the panel stacks below and must size to its own content.
+const rightPanelStyle = computed(() => !isLgViewport.value || sidebarHeight.value === null ? undefined : { minHeight: `${sidebarHeight.value}px`, height: `${sidebarHeight.value}px` });
 let sidebarResizeObserver: ResizeObserver | null = null;
 
 
@@ -278,9 +314,15 @@ function updateSidebarHeight() {
 function backToGuestList() {
   result.value = null;
   error.value = null;
+  searchNotFound.value = false;
 }
 
 onMounted(() => {
+  if (typeof window !== "undefined" && window.matchMedia) {
+    lgMediaQuery = window.matchMedia("(min-width: 1024px)");
+    syncLgViewport();
+    lgMediaQuery.addEventListener("change", syncLgViewport);
+  }
   loadGuestGroups();
   void loadTurnstile().catch(() => { toast.error(messages.value.guestOrders.recovery.captchaLoadFailed); });
   nextTick(() => {
@@ -300,6 +342,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  lgMediaQuery?.removeEventListener("change", syncLgViewport);
   sidebarResizeObserver?.disconnect();
   if (recoveryCooldownTimer) clearInterval(recoveryCooldownTimer);
 });
@@ -405,12 +448,14 @@ function resetRecovery() {
 async function queryOrder(input: { orderNo: string; email?: string }) {
   error.value = null;
   result.value = null;
+  searchNotFound.value = false;
 
   activeQuery.value = input;
   try {
     const record = await runTelefunc(() => onQueryOrder(input), { notifyError: false });
     if (!record) {
       error.value = input.email ? messages.value.guestOrders.lookup.notFound : messages.value.accountOrders.lookup.notFound;
+      searchNotFound.value = true;
       return;
     }
     result.value = record;

@@ -1,5 +1,5 @@
 import { telefuncAction } from "@/server/telefunc-action";
-import { and, asc, count, desc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { order, orderDelivery, paymentLog, supplierOrder } from "@/database/drizzle/schema";
 import { appError } from "@/lib/app-error";
 import { formatCnyMinor, formatMinor, isCurrencyCode } from "@/lib/money";
@@ -34,12 +34,25 @@ function parseAddressSnapshot(value: string | null): AddressSnapshot | null {
   }
 }
 
+/**
+ * Order-number search: a 6-character query is the short code from the
+ * payment remark, so it must match the orderNo suffix exactly (a substring
+ * match could surface the wrong order). Longer queries stay substring.
+ * LIKE wildcards in the input are escaped either way.
+ */
+export function orderNoSearchCondition(rawQuery: string) {
+  const query = rawQuery.trim();
+  const escaped = query.replace(/[\\%_]/g, (char) => `\\${char}`);
+  const pattern = /^[A-Za-z0-9]{6}$/.test(query) ? `%${escaped}` : `%${escaped}%`;
+  return sql`${order.orderNo} LIKE ${pattern} ESCAPE '\\'`;
+}
+
 async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean; awaitingDelivery?: boolean; todo?: boolean }) {
   const { database, db } = requireAdmin();
   const page = Math.max(1, Math.floor(input?.page ?? 1));
   const pageSize = Math.min(100, Math.max(10, Math.floor(input?.pageSize ?? 20)));
   const conditions = [];
-  if (input?.query?.trim()) conditions.push(like(order.orderNo, `%${input.query.trim()}%`));
+  if (input?.query?.trim()) conditions.push(orderNoSearchCondition(input.query));
   if (input?.status) conditions.push(eq(order.status, input.status));
   // MANUAL_QR orders whose buyer tapped "I have paid" and that still wait
   // for the merchant to confirm receipt.
@@ -59,7 +72,18 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
   }
   const where = conditions.length ? and(...conditions) : undefined;
   const [orders, totalRows] = await Promise.all([
-    db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt }).from(order).where(where).orderBy(desc(order.buyerClaimedPaidAt), desc(order.createdAt), desc(order.id)).limit(pageSize).offset((page - 1) * pageSize),
+    // Todo first: awaiting payment confirmation, then awaiting delivery,
+    // then everything else; newest first within each bucket. (Sorting by
+    // buyerClaimedPaidAt alone pinned long-delivered claimed orders on top
+    // forever.)
+    db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt }).from(order).where(where).orderBy(
+      sql`case
+        when ${order.paymentProvider} = 'MANUAL_QR' and ${order.status} = 'PENDING' and ${order.paymentStatus} = 'UNPAID' and ${order.buyerClaimedPaidAt} is not null then 0
+        when ${order.paymentStatus} = 'PAID' and ${order.deliveryStatus} in ('NOT_DELIVERED', 'FAILED') then 1
+        else 2 end`,
+      desc(order.createdAt),
+      desc(order.id),
+    ).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ value: count() }).from(order).where(where),
   ]);
   return { orders: orders.map((record) => ({ ...record, contactType: record.contactValue && isUsernamePlaceholderEmail(record.contactValue) ? "账号" : record.contactType, contactValue: displayContactValue(record.contactValue), skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
@@ -104,7 +128,7 @@ async function internalOnDeleteClosedAdminOrders(input: { orderIds: number[] }) 
 async function internalOnDeleteAllClosedAdminOrders(input?: { query?: string; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string }) {
   const { database, db } = requireAdmin();
   const conditions = [eq(order.status, "CLOSED"), ne(order.paymentStatus, "PAID")];
-  if (input?.query?.trim()) conditions.push(like(order.orderNo, `%${input.query.trim()}%`));
+  if (input?.query?.trim()) conditions.push(orderNoSearchCondition(input.query));
   if (input?.deliveryStatus) conditions.push(eq(order.deliveryStatus, input.deliveryStatus));
   if (input?.startDate || input?.endDate) {
     const timezone = (await getSiteSettings(database)).timezone;
@@ -121,7 +145,7 @@ const CLOSE_ORDER_BATCH_SIZE = 50;
 async function internalOnCloseAllPendingAdminOrders(input?: { query?: string; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string }) {
   const { database, db } = requireAdmin();
   const conditions = [eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID")];
-  if (input?.query?.trim()) conditions.push(like(order.orderNo, `%${input.query.trim()}%`));
+  if (input?.query?.trim()) conditions.push(orderNoSearchCondition(input.query));
   if (input?.deliveryStatus) conditions.push(eq(order.deliveryStatus, input.deliveryStatus));
   if (input?.startDate || input?.endDate) {
     const timezone = (await getSiteSettings(database)).timezone;

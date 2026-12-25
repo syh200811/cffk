@@ -1,13 +1,15 @@
 import { appError } from "@/lib/app-error";
 
-export type OrderRequestAction = "QUERY" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID" | "CANCEL_ORDER";
+export type OrderRequestAction = "QUERY" | "LONG_POLL" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID" | "CANCEL_ORDER";
 
 const WINDOW_MS = 60_000;
 const LIMITS = {
   // QUERY must cover 1s status polling on checkout/payment-result (60/min) plus
   // manual refreshes; order lookup still requires orderNo + matching email/account.
-  GUEST: { QUERY: 180, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
-  ACCOUNT: { QUERY: 240, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
+  // LONG_POLL counts one hit per ~9s hang (~7/min per waiting tab), so 30/min
+  // leaves room for several tabs without letting one IP pin many hangs.
+  GUEST: { QUERY: 180, LONG_POLL: 30, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
+  ACCOUNT: { QUERY: 240, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
 } as const;
 
 function bytesToHex(bytes: Uint8Array) {
@@ -16,6 +18,15 @@ function bytesToHex(bytes: Uint8Array) {
 
 export function orderRequestLimit(action: OrderRequestAction, authenticated: boolean) {
   return LIMITS[authenticated ? "ACCOUNT" : "GUEST"][action];
+}
+
+/**
+ * Extra IP-dimension cap applied on top of the account cap, so rotating
+ * accounts from one address cannot multiply the allowance. Deliberately
+ * looser than either single-identity limit (shared NAT / several tabs).
+ */
+export function orderRequestIpLimit(action: OrderRequestAction) {
+  return Math.max(LIMITS.ACCOUNT[action], LIMITS.GUEST[action]) * 2;
 }
 
 export function orderRequestIdentity(userId: string | null, clientIp: string | null | undefined) {
@@ -29,21 +40,8 @@ export async function hashOrderRequestKey(action: OrderRequestAction, identity: 
   return bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", payload)));
 }
 
-export async function enforceOrderRequestRateLimit(
-  database: D1Database,
-  input: {
-    action: OrderRequestAction;
-    userId: string | null;
-    clientIp?: string | null;
-    now?: Date;
-  },
-) {
-  const now = input.now?.getTime() ?? Date.now();
-  const expiresAt = now + WINDOW_MS;
-  const identity = orderRequestIdentity(input.userId, input.clientIp);
-  const keyHash = await hashOrderRequestKey(input.action, identity);
-  const limit = orderRequestLimit(input.action, Boolean(input.userId));
-
+async function consumeRateLimit(database: D1Database, action: OrderRequestAction, identity: string, limit: number, now: number) {
+  const keyHash = await hashOrderRequestKey(action, identity);
   const result = await database.prepare(`
     INSERT INTO orderRequestRateLimit (keyHash, requestCount, expiresAt, createdAt, updatedAt)
     VALUES (?, 1, ?, ?, ?)
@@ -58,7 +56,27 @@ export async function enforceOrderRequestRateLimit(
       END,
       updatedAt = excluded.updatedAt
     RETURNING requestCount
-  `).bind(keyHash, expiresAt, now, now).first<{ requestCount: number }>();
+  `).bind(keyHash, now + WINDOW_MS, now, now).first<{ requestCount: number }>();
 
-  if (!result || result.requestCount > limit) appError(input.action === "RECOVERY" ? "OTP_RATE_LIMITED" : "ORDER_QUERY_RATE_LIMITED");
+  if (!result || result.requestCount > limit) appError(action === "RECOVERY" ? "OTP_RATE_LIMITED" : "ORDER_QUERY_RATE_LIMITED");
+}
+
+export async function enforceOrderRequestRateLimit(
+  database: D1Database,
+  input: {
+    action: OrderRequestAction;
+    userId: string | null;
+    clientIp?: string | null;
+    now?: Date;
+  },
+) {
+  const now = input.now?.getTime() ?? Date.now();
+  const identity = orderRequestIdentity(input.userId, input.clientIp);
+  await consumeRateLimit(database, input.action, identity, orderRequestLimit(input.action, Boolean(input.userId)), now);
+  // Account requests also count against their IP (looser cap above) so a
+  // single address cannot fan out across many accounts.
+  const normalizedIp = input.clientIp?.trim();
+  if (input.userId && normalizedIp) {
+    await consumeRateLimit(database, input.action, `ip:${normalizedIp}`, orderRequestIpLimit(input.action), now);
+  }
 }

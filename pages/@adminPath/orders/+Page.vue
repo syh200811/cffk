@@ -2,7 +2,10 @@
   <section class="flex w-full flex-col gap-6">
     <AdminPageHeader />
 
-
+    <div v-if="silentRefreshFailures >= 2" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <span>订单自动刷新连续失败 {{ silentRefreshFailures }} 次，列表可能不是最新状态，请检查网络。</span>
+      <Button variant="outline" size="sm" :disabled="loading" @click="loadOrders">立即刷新</Button>
+    </div>
 
     <!-- 手机端：卡片式订单列表 -->
     <div class="flex flex-col gap-3 md:hidden">
@@ -13,8 +16,10 @@
       <div class="flex gap-2">
         <Button class="h-11 flex-1" :variant="filters.awaitingConfirmation ? 'default' : 'outline'" @click="toggleFilter('awaitingConfirmation')">待确认到账</Button>
         <Button class="h-11 flex-1" :variant="filters.awaitingDelivery ? 'default' : 'outline'" @click="toggleFilter('awaitingDelivery')">待发货</Button>
+        <Button class="h-11 flex-1" :variant="filters.status === 'CANCELLED' ? 'default' : 'outline'" @click="toggleCancelledFilter">已取消</Button>
         <Button variant="outline" class="h-11 shrink-0" :disabled="loading" @click="loadOrders"><RefreshCwIcon :class="loading ? 'animate-spin' : ''" />刷新</Button>
       </div>
+      <p v-if="appliedFilters.status === 'CANCELLED'" class="text-xs text-muted-foreground">「已取消」只过滤当前页的已关闭订单（服务端暂不支持按取消筛选），翻页可继续找；总数为已关闭订单数。</p>
       <p v-if="!orders.length" class="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">没有符合条件的订单。</p>
       <article v-for="row in sortedOrders" :key="row.id" class="rounded-xl border bg-card p-4 shadow-sm">
         <div class="flex items-start justify-between gap-3">
@@ -27,14 +32,14 @@
         <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           <div class="col-span-2 min-w-0"><dt class="text-xs text-muted-foreground">商品</dt><dd class="truncate font-medium">{{ row.productName }}<span v-if="row.skuName" class="text-muted-foreground"> · {{ row.skuName }}</span></dd></div>
           <div><dt class="text-xs text-muted-foreground">金额</dt><dd class="font-semibold">{{ row.amount }}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">发货</dt><dd>{{ deliveryLabel(row.deliveryStatus) }}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">发货</dt><dd>{{ row.cancelledAt || row.status === 'CLOSED' ? '—' : deliveryLabel(row.deliveryStatus) }}</dd></div>
           <div class="col-span-2"><dt class="text-xs text-muted-foreground">时间</dt><dd class="text-muted-foreground">{{ formatDate(row.createdAt) }}</dd></div>
         </dl>
-        <Button v-if="row.paymentStatus === 'UNPAID'" class="mt-4 h-12 w-full text-base font-semibold" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? (row.deliveryType === 'MANUAL' || row.deliveryType === 'EXPRESS' ? '确认到账' : '确认到账并自动发货') : '补单' }}</Button>
-        <Button v-if="row.awaitingDelivery" class="mt-4 h-12 w-full text-base font-semibold" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '去发货' }}</Button>
+        <Button v-if="row.status === 'PENDING' && row.paymentStatus === 'UNPAID'" class="mt-4 h-12 w-full text-base font-semibold" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? (row.deliveryType === 'MANUAL' || row.deliveryType === 'EXPRESS' ? '确认到账' : '确认到账并自动发货') : '补单' }}</Button>
+        <Button v-if="row.awaitingDelivery && row.status !== 'CLOSED' && !row.cancelledAt" class="mt-4 h-12 w-full text-base font-semibold" :disabled="delivering" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '去发货' }}</Button>
         <div class="mt-2 flex gap-2">
           <Button variant="outline" class="h-11 flex-1" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看详情</Button>
-          <Button v-if="row.status === 'PENDING'" variant="ghost" class="h-11 shrink-0 text-muted-foreground" @click="closeOrder(row.id)">关闭</Button>
+          <Button v-if="row.status === 'PENDING'" variant="ghost" class="h-11 shrink-0 text-muted-foreground" @click="openCloseDialog(row)">关闭</Button>
         </div>
       </article>
       <Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" />
@@ -44,8 +49,8 @@
       <AdminDataTable :columns="columns" :rows="orders" row-key="id" empty-text="没有符合条件的订单。" selectable :selected-keys="selectedIds" :row-selectable="selectableOrder" @update:selected-keys="selectedIds = $event">
         <template #toolbar>
           <div class="flex flex-wrap items-center gap-2">
-            <Input v-model="filters.query" class="h-8 w-56" placeholder="按订单号搜索" @keyup.enter="resetAndLoad" />
-            <Select :model-value="filters.status || 'ALL'" @update:model-value="filters.status = $event === 'ALL' ? '' : $event as Order['status']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部订单状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部订单状态</SelectItem><SelectItem value="PENDING">待支付</SelectItem><SelectItem value="PAID">已支付</SelectItem><SelectItem value="DELIVERED">已完成</SelectItem><SelectItem value="CLOSED">已关闭</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
+            <Input v-model="filters.query" class="h-8 w-56" placeholder="按订单号/订单码搜索" @keyup.enter="resetAndLoad" />
+            <Select :model-value="filters.status || 'ALL'" @update:model-value="filters.status = $event === 'ALL' ? '' : $event as OrderStatusFilter"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部订单状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部订单状态</SelectItem><SelectItem value="PENDING">待支付</SelectItem><SelectItem value="PAID">已支付</SelectItem><SelectItem value="DELIVERED">已完成</SelectItem><SelectItem value="CLOSED">已关闭</SelectItem><SelectItem value="CANCELLED">已取消</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
             <Select :model-value="filters.deliveryStatus || 'ALL'" @update:model-value="filters.deliveryStatus = $event === 'ALL' ? '' : $event as Order['deliveryStatus']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部发货状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部发货状态</SelectItem><SelectItem value="NOT_DELIVERED">待发货</SelectItem><SelectItem value="DELIVERING">发货中</SelectItem><SelectItem value="DELIVERED">已发货</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
             <div class="w-64 shrink-0"><DateRangePicker v-model="dateRange" /></div>
             <Button size="sm" :variant="filters.awaitingConfirmation ? 'default' : 'outline'" @click="toggleFilter('awaitingConfirmation')">待确认到账</Button><Button size="sm" :variant="filters.awaitingDelivery ? 'default' : 'outline'" @click="toggleFilter('awaitingDelivery')">待发货</Button>
@@ -59,6 +64,7 @@
             <Button v-if="appliedFilters.status === 'PENDING' && total > 0" variant="outline" size="sm" class="border-orange-500/30 text-orange-600 hover:border-orange-500/50 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" :disabled="loading" @click="openActionDialog('CLOSE_PENDING')"><BanIcon />关闭全部待支付 ({{ total }})</Button>
             <Button variant="outline" size="sm" :disabled="loading" aria-label="刷新" title="刷新" @click="loadOrders"><RefreshCwIcon :class="loading ? 'animate-spin' : ''" />刷新</Button>
           </div>
+          <p v-if="appliedFilters.status === 'CANCELLED'" class="w-full text-xs text-muted-foreground">「已取消」只过滤当前页的已关闭订单（服务端暂不支持按取消筛选），翻页可继续找；总数为已关闭订单数。</p>
         </template>
         <template #cell-orderNo="{ row }"><span class="font-mono text-xs">{{ row.orderNo }}</span><span v-if="row.paymentProvider === 'MANUAL_QR'" class="mt-0.5 block text-xs text-muted-foreground">订单码 <span class="font-mono font-semibold text-foreground">{{ row.shortCode }}</span></span></template>
         <template #cell-productName="{ row }"><div class="flex flex-col gap-0.5"><span class="font-medium">{{ row.productName }}</span><span v-if="row.skuName" class="text-xs text-muted-foreground">{{ row.skuName }}</span></div></template>
@@ -67,10 +73,10 @@
         <template #cell-contactValue="{ value }"><span class="text-sm text-muted-foreground">{{ value || "-" }}</span></template>
         <template #cell-paymentProviderName="{ row }"><span class="text-sm">{{ row.paymentProviderNameSnapshot || row.paymentProvider }}<span v-if="row.paymentChannel" class="text-xs text-muted-foreground"> · {{ paymentChannelLabel(row.paymentChannel) }}</span></span></template>
         <template #cell-amount="{ row }">{{ row.amount }}</template>
-        <template #cell-delivery="{ row }"><Badge :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
+        <template #cell-delivery="{ row }"><span v-if="row.cancelledAt || row.status === 'CLOSED'" class="text-muted-foreground">—</span><Badge v-else :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
         <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation || row.awaitingDelivery ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : row.awaitingDelivery ? '待发货' : row.cancelledAt ? '已取消' : statusLabel(row.status) }}</Badge></template>
         <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
-        <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '去发货' }}</Button></div></template>
+        <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @pointerdown="prefetchDetail(row.id)" @mouseenter="prefetchDetail(row.id)" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="openCloseDialog(row)">关闭</Button><Button v-if="row.status === 'PENDING' && row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED' && row.status !== 'CLOSED' && !row.cancelledAt" variant="ghost" size="sm" :disabled="delivering" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '去发货' }}</Button></div></template>
         <template #pagination><Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" /></template>
       </AdminDataTable>
     </div>
@@ -207,7 +213,7 @@
                     <div v-for="item in detail.payments" :key="item.id" class="rounded-md border bg-muted/30 p-3 text-xs">
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <time class="text-muted-foreground">{{ formatDate(item.createdAt) }}</time>
-                        <Badge variant="outline" class="font-normal">{{ item.verifyStatus }}</Badge>
+                        <Badge variant="outline" class="font-normal">{{ verifyStatusLabel(item.verifyStatus) }}</Badge>
                       </div>
                       <p class="mt-2 wrap-break-word font-medium leading-5">{{ item.message || item.eventType }}</p>
                     </div>
@@ -223,9 +229,51 @@
 
     <Dialog v-model:open="deliveryOpen" @update:open="onDeliveryOpenChange">
       <DialogContent class="grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0" @interact-outside.prevent @escape-key-down.prevent>
-        <DialogHeader class="border-b px-6 py-5 pr-14"><DialogTitle>去发货</DialogTitle><DialogDescription>把进货拿到的账号、卡密或文字填进来，买家在订单查询页就能看到。</DialogDescription></DialogHeader>
-        <div class="min-h-0 overflow-y-auto px-6 py-5"><label class="grid gap-2 text-sm font-medium">发货内容<Textarea v-model="deliveryContent" rows="8" class="min-h-40 w-full text-base" placeholder="把账号 / 卡密 / 文字粘贴到这里" /></label></div>
-        <DialogFooter class="flex flex-wrap border-t px-6 py-4"><Button :disabled="delivering" @click="completeDelivery">发货给买家</Button><Button variant="outline" :disabled="delivering" @click="retryAutomatic">重试自动发货</Button><Button variant="destructive" :disabled="delivering" @click="markDeliveryFailed">标记发货失败</Button><Button variant="ghost" :disabled="delivering" @click="closeDelivery">取消</Button></DialogFooter>
+        <DialogHeader class="border-b px-6 py-5 pr-14">
+          <DialogTitle>去发货</DialogTitle>
+          <DialogDescription v-if="deliveryTarget" class="grid gap-1">
+            <span class="font-medium text-foreground">{{ deliveryTarget.productName }}<span v-if="deliveryTarget.skuName" class="text-muted-foreground"> · {{ deliveryTarget.skuName }}</span></span>
+            <span>订单码 <span class="font-mono font-semibold text-foreground">{{ deliveryTarget.shortCode }}</span> · 金额 {{ deliveryTarget.amount }} · 买家联系方式 {{ deliveryTarget.contactValue ? `${deliveryTarget.contactType} · ${deliveryTarget.contactValue}` : "未留" }}</span>
+            <span>{{ isAutoDeliveryTarget ? "这是自动发货订单，不用手动填内容。" : "把进货拿到的账号、卡密或文字填进来，买家在订单查询页就能看到。" }}</span>
+          </DialogDescription>
+        </DialogHeader>
+        <div class="min-h-0 overflow-y-auto px-6 py-5">
+          <div v-if="isAutoDeliveryTarget" class="grid gap-2 rounded-lg border bg-muted/40 p-4 text-sm leading-6">
+            <p class="font-medium">自动发货还没成功</p>
+            <p class="text-muted-foreground">{{ deliveryTarget?.deliveryType === 'CARD_AUTO' ? "多半是可用卡密库存不足。先去补卡密库存，再点下面「重试自动发货」。" : "多半是固定发货内容没配好。先检查商品规格里的固定发货内容，再点下面「重试自动发货」。" }}处理好后点「重试自动发货」即可，不用在这里填任何内容。</p>
+          </div>
+          <label v-else class="grid gap-2 text-sm font-medium">发货内容 / 失败原因（标记发货失败时必填，买家可见）<Textarea v-model="deliveryContent" rows="8" class="min-h-40 w-full text-base" placeholder="发货时填账号 / 卡密 / 文字；标记失败时改填失败原因，买家能看到" /></label>
+        </div>
+        <DialogFooter class="flex flex-wrap border-t px-6 py-4"><Button v-if="!isAutoDeliveryTarget" :disabled="delivering" @click="completeDelivery">发货给买家</Button><Button :variant="isAutoDeliveryTarget ? 'default' : 'outline'" :disabled="delivering" @click="retryAutomatic">重试自动发货</Button><Button v-if="!isAutoDeliveryTarget" variant="destructive" :disabled="delivering" @click="requestMarkDeliveryFailed">标记发货失败</Button><Button variant="ghost" :disabled="delivering" @click="closeDelivery">取消</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="deliveryFailConfirmOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>确认标记发货失败？</DialogTitle>
+          <DialogDescription>订单码 {{ deliveryTarget?.shortCode }} 将被标记为发货失败。失败原因「{{ deliveryContent.trim() }}」会显示给买家，请确认写得没问题。</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" :disabled="delivering" @click="deliveryFailConfirmOpen = false">再想想</Button>
+          <Button variant="destructive" :disabled="delivering" @click="confirmMarkDeliveryFailed">{{ delivering ? "处理中..." : "确认标记失败" }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog v-model:open="closeDialogOpen">
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>确认关闭这笔订单？</DialogTitle>
+          <DialogDescription class="grid gap-2">
+            <span>{{ closeTarget?.productName }} · 订单码 <span class="font-mono font-semibold">{{ closeTarget?.shortCode }}</span> · 金额 {{ closeTarget?.amount }}。关闭后买家不能再付款，预占的库存会释放。</span>
+            <span v-if="closeTarget?.awaitingConfirmation" class="font-medium text-destructive">注意：买家已点「我已付款」，正在等你确认到账。关闭前请先核对微信/支付宝收款记录，确认没收到钱再关闭。</span>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" :disabled="closingOrderId !== null" @click="closeDialogOpen = false">取消</Button>
+          <Button variant="destructive" :disabled="closingOrderId !== null" @click="confirmCloseOrder">{{ closingOrderId !== null ? "处理中..." : "确认关闭" }}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
 
@@ -258,7 +306,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 import AdminDataTable, { type AdminTableColumn } from "@/components/admin/AdminDataTable.vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
@@ -296,15 +344,38 @@ const columns: AdminTableColumn<Order>[] = [
 ];
 const cachedOrders = getAdminListCache<{ orders: Order[]; total: number }>("admin-orders");
 const orders = ref<Order[]>(cachedOrders?.orders ?? []);
-const sortedOrders = computed(() => [...orders.value].sort((a, b) => Number(b.awaitingConfirmation) - Number(a.awaitingConfirmation) || Number(b.awaitingDelivery) - Number(a.awaitingDelivery))); const detail = ref<Detail | null>(null); const detailOpen = ref(false); const loading = ref(false); const delivering = ref(false); const replenishingOrderId = ref<number | null>(null); const replenishDialogOpen = ref(false); const replenishTarget = ref<Order | null>(null); const page = ref(1); const pageSize = ref(10); const total = ref(cachedOrders?.total ?? 0); const deliveryOpen = ref(false); const deliveryOrderId = ref<number | null>(null); const deliveryContent = ref("");
+const sortedOrders = computed(() => [...orders.value].sort((a, b) => Number(b.awaitingConfirmation) - Number(a.awaitingConfirmation) || Number(b.awaitingDelivery) - Number(a.awaitingDelivery))); const detail = ref<Detail | null>(null); const detailOpen = ref(false); const loading = ref(false); const delivering = ref(false); const replenishingOrderId = ref<number | null>(null); const replenishDialogOpen = ref(false); const replenishTarget = ref<Order | null>(null); const page = ref(1); const pageSize = ref(10); const total = ref(cachedOrders?.total ?? 0); const deliveryOpen = ref(false); const deliveryTarget = ref<Order | null>(null); const deliveryContent = ref(""); const deliveryFailConfirmOpen = ref(false); const closeDialogOpen = ref(false); const closeTarget = ref<Order | null>(null); const closingOrderId = ref<number | null>(null); const silentRefreshFailures = ref(0);
 const selectedIds = ref<string[]>([]); const actionDialogOpen = ref(false); const actionBusy = ref(false); const actionMode = ref<"DELETE_SELECTED" | "DELETE_FILTERED" | "CLOSE_PENDING">("DELETE_SELECTED");
-const appliedFilters = ref({ query: "", status: "" as "" | Order["status"], deliveryStatus: "" as "" | Order["deliveryStatus"], startDate: "", endDate: "", awaitingConfirmation: false, awaitingDelivery: false, todo: false });
+type OrderStatusFilter = "" | Order["status"] | "CANCELLED";
+type OrderFilters = { query: string; status: OrderStatusFilter; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean; awaitingDelivery: boolean; todo: boolean };
 // 首页「确认到账 / 发货」深链 ?todo=1（待确认+待发货）；旧 ?awaiting=1 仍可用。
 const searchParams = usePageContext().urlParsed.search;
-const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean; awaitingDelivery: boolean; todo: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: searchParams.awaiting === "1", awaitingDelivery: searchParams.delivery === "1", todo: searchParams.todo === "1" });
-function toggleFilter(key: "awaitingConfirmation" | "awaitingDelivery") { filters.todo = false; filters[key] = !filters[key]; if (filters[key]) filters[key === "awaitingConfirmation" ? "awaitingDelivery" : "awaitingConfirmation"] = false; resetAndLoad(); }
+const filters = reactive<OrderFilters>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: searchParams.awaiting === "1", awaitingDelivery: searchParams.delivery === "1", todo: searchParams.todo === "1" });
+const appliedFilters = ref<OrderFilters>({ ...filters });
+// 筛选一变就回到第 1 页，避免停在旧筛选的页码上看不到结果。
+watch(filters, () => { page.value = 1; });
+function toggleFilter(key: "awaitingConfirmation" | "awaitingDelivery") { filters.todo = false; if (filters.status === "CANCELLED") filters.status = ""; filters[key] = !filters[key]; if (filters[key]) filters[key === "awaitingConfirmation" ? "awaitingDelivery" : "awaitingConfirmation"] = false; resetAndLoad(); }
+function toggleCancelledFilter() { filters.todo = false; filters.awaitingConfirmation = false; filters.awaitingDelivery = false; filters.status = filters.status === "CANCELLED" ? "" : "CANCELLED"; resetAndLoad(); }
+const isAutoDeliveryTarget = computed(() => deliveryTarget.value?.deliveryType === "CARD_AUTO" || deliveryTarget.value?.deliveryType === "FIXED_CARD");
 const dateRange = computed({ get: () => ({ start: filters.startDate, end: filters.endDate }), set: (value: { start: string; end: string }) => { filters.startDate = value.start; filters.endDate = value.end; } });
-async function loadOrders(options: { silent?: boolean } = {}) { if (!options.silent) loading.value = true; try { const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(filters.query ? { query: filters.query } : {}), ...(filters.status ? { status: filters.status } : {}), ...(filters.deliveryStatus ? { deliveryStatus: filters.deliveryStatus } : {}), ...(filters.startDate ? { startDate: filters.startDate } : {}), ...(filters.endDate ? { endDate: filters.endDate } : {}), ...(filters.awaitingConfirmation ? { awaitingConfirmation: true } : {}), ...(filters.awaitingDelivery ? { awaitingDelivery: true } : {}), ...(filters.todo ? { todo: true } : {}) }), options.silent ? { notifyError: false } : { errorMessage: "读取订单失败，请稍后重试。" }); orders.value = result.orders; total.value = result.total; if (!filters.query && !filters.status && !filters.awaitingConfirmation && !filters.awaitingDelivery && !filters.todo) setAdminListCache("admin-orders", { orders: result.orders, total: result.total }); page.value = result.page; if (!options.silent) selectedIds.value = []; appliedFilters.value = { query: filters.query, status: filters.status, deliveryStatus: filters.deliveryStatus, startDate: filters.startDate, endDate: filters.endDate, awaitingConfirmation: filters.awaitingConfirmation, awaitingDelivery: filters.awaitingDelivery, todo: filters.todo }; } finally { if (!options.silent) loading.value = false; } }
+async function loadOrders(options: { silent?: boolean } = {}) {
+  // 静默刷新只用已应用的筛选，用户正在编辑但还没点「查询」的条件不参与刷新。
+  const source: OrderFilters = options.silent ? { ...appliedFilters.value } : { ...filters };
+  if (!options.silent) loading.value = true;
+  try {
+    const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(source.query ? { query: source.query } : {}), ...(source.status ? { status: source.status === "CANCELLED" ? "CLOSED" : source.status } : {}), ...(source.deliveryStatus ? { deliveryStatus: source.deliveryStatus } : {}), ...(source.startDate ? { startDate: source.startDate } : {}), ...(source.endDate ? { endDate: source.endDate } : {}), ...(source.awaitingConfirmation ? { awaitingConfirmation: true } : {}), ...(source.awaitingDelivery ? { awaitingDelivery: true } : {}), ...(source.todo ? { todo: true } : {}) }), options.silent ? { notifyError: false } : { errorMessage: "读取订单失败，请稍后重试。" });
+    // 服务端不支持按「已取消」筛选：先按已关闭查，再在前端过滤当前页 cancelledAt 非空的。
+    orders.value = source.status === "CANCELLED" ? result.orders.filter((row) => row.cancelledAt) : result.orders;
+    total.value = result.total;
+    if (!source.query && !source.status && !source.awaitingConfirmation && !source.awaitingDelivery && !source.todo) setAdminListCache("admin-orders", { orders: result.orders, total: result.total });
+    page.value = result.page;
+    if (!options.silent) { selectedIds.value = []; appliedFilters.value = source; }
+    silentRefreshFailures.value = 0;
+  } catch {
+    if (options.silent) silentRefreshFailures.value += 1;
+    /* 非静默失败 runTelefunc 已弹错误提示。 */
+  } finally { if (!options.silent) loading.value = false; }
+}
 const detailCache = new Map<number, { value: Detail; at: number }>();
 const detailInFlight = new Map<number, Promise<Detail>>();
 function fetchDetail(orderId: number): Promise<Detail> {
@@ -333,17 +404,19 @@ async function showDetail(orderId: number) {
   detail.value = await fetchDetail(orderId);
   detailOpen.value = true;
 }
-async function closeOrder(orderId: number) { try { await runTelefunc(() => onCloseAdminOrder({ orderId }), { successMessage: "订单已关闭，已释放预占资源。" }); await loadOrders(); if (detail.value?.order.id === orderId) await showDetail(orderId); } catch { /* runTelefunc already displayed the error toast. */ } }
+function openCloseDialog(order: Order) { if (closingOrderId.value !== null) return; closeTarget.value = order; closeDialogOpen.value = true; }
+async function confirmCloseOrder() { const target = closeTarget.value; if (!target || closingOrderId.value !== null) return; closingOrderId.value = target.id; try { await runTelefunc(() => onCloseAdminOrder({ orderId: target.id }), { successMessage: "订单已关闭，已释放预占资源。" }); closeDialogOpen.value = false; closeTarget.value = null; await loadOrders(); if (detail.value?.order.id === target.id) await showDetail(target.id); } catch { /* 失败保留弹窗和目标，可直接重试。 */ } finally { closingOrderId.value = null; } }
 function openReplenish(order: Order) { if (replenishingOrderId.value !== null) return; replenishTarget.value = order; replenishDialogOpen.value = true; }
-async function confirmReplenish() { const target = replenishTarget.value; if (!target || replenishingOrderId.value !== null) return; replenishingOrderId.value = target.id; try { await runTelefunc(() => onReplenishAdminOrder({ orderId: target.id }), { successMessage: target.paymentProvider === 'MANUAL_QR' ? (target.deliveryType === 'MANUAL' || target.deliveryType === 'EXPRESS' ? "已确认到账，订单在「待发货」里，进货后点「去发货」。" : "已确认到账，订单已自动发货。") : "补单成功，订单已按支付成功处理。" }); replenishDialogOpen.value = false; await loadOrders(); if (detail.value?.order.id === target.id) await showDetail(target.id); } catch { /* runTelefunc already displayed the error toast. */ } finally { replenishingOrderId.value = null; replenishTarget.value = null; } }
-function openDelivery(orderId: number) { deliveryOrderId.value = orderId; deliveryContent.value = ""; deliveryOpen.value = true; }
-function closeDelivery() { deliveryOpen.value = false; deliveryOrderId.value = null; deliveryContent.value = ""; }
+async function confirmReplenish() { const target = replenishTarget.value; if (!target || replenishingOrderId.value !== null) return; replenishingOrderId.value = target.id; try { await runTelefunc(() => onReplenishAdminOrder({ orderId: target.id }), { successMessage: target.paymentProvider === 'MANUAL_QR' ? (target.deliveryType === 'MANUAL' || target.deliveryType === 'EXPRESS' ? "已确认到账，订单在「待发货」里，进货后点「去发货」。" : "已确认到账，订单已自动发货。") : "补单成功，订单已按支付成功处理。" }); replenishDialogOpen.value = false; replenishTarget.value = null; await loadOrders(); if (detail.value?.order.id === target.id) await showDetail(target.id); } catch { /* 失败保留弹窗和 replenishTarget，可直接重试。 */ } finally { replenishingOrderId.value = null; } }
+function openDelivery(order: Order) { if (delivering.value) return; deliveryTarget.value = order; deliveryContent.value = ""; deliveryOpen.value = true; }
+function closeDelivery() { deliveryOpen.value = false; deliveryFailConfirmOpen.value = false; deliveryTarget.value = null; deliveryContent.value = ""; }
 function onDeliveryOpenChange(open: boolean) { if (!open && !delivering.value) closeDelivery(); }
-async function completeDelivery() { if (!deliveryOrderId.value) return; delivering.value = true; try { await runTelefunc(() => onRecordManualDelivery({ orderId: deliveryOrderId.value!, content: deliveryContent.value }), { successMessage: "已发货，买家能看到了。" }); closeDelivery(); await loadOrders(); } catch { /* runTelefunc already displayed the error toast. */ } finally { delivering.value = false; } }
-async function markDeliveryFailed() { if (!deliveryOrderId.value) return; delivering.value = true; try { await runTelefunc(() => onRecordManualDelivery({ orderId: deliveryOrderId.value!, content: deliveryContent.value, failed: true }), { successMessage: "已标记发货失败。" }); closeDelivery(); await loadOrders(); } catch { /* runTelefunc already displayed the error toast. */ } finally { delivering.value = false; } }
-async function retryAutomatic() { if (!deliveryOrderId.value) return; await retrySupplierOrAutomatic(deliveryOrderId.value, "自动发货已完成。", "自动发货尚未完成，请检查订单和卡密库存。"); }
-async function retrySupplierOrder(orderId: number) { await retrySupplierOrAutomatic(orderId, "供应商订单已提交处理。", "供应商订单尚未完成发货，请查看供应商订单详情。"); }
-async function retrySupplierOrAutomatic(orderId: number, successMessage: string, errorMessage: string) { delivering.value = true; try { await runTelefunc(() => onRetryAutomaticDelivery({ orderId }), { successMessage, errorMessage }); closeDelivery(); await loadOrders(); } catch { /* runTelefunc already displayed the error toast. */ } finally { delivering.value = false; } }
+async function completeDelivery() { if (!deliveryTarget.value || delivering.value) return; if (!deliveryContent.value.trim()) { toast.error("先填发货内容，买家付款后要看这个。"); return; } delivering.value = true; try { await runTelefunc(() => onRecordManualDelivery({ orderId: deliveryTarget.value!.id, content: deliveryContent.value }), { successMessage: "已发货，买家能看到了。" }); closeDelivery(); await loadOrders(); } catch { /* runTelefunc already displayed the error toast. */ } finally { delivering.value = false; } }
+function requestMarkDeliveryFailed() { if (!deliveryTarget.value || delivering.value) return; if (!deliveryContent.value.trim()) { toast.error("先在框里写失败原因，买家能看到，不能空着。"); return; } deliveryFailConfirmOpen.value = true; }
+async function confirmMarkDeliveryFailed() { if (!deliveryTarget.value || delivering.value) return; delivering.value = true; try { await runTelefunc(() => onRecordManualDelivery({ orderId: deliveryTarget.value!.id, content: deliveryContent.value, failed: true }), { successMessage: "已标记发货失败。" }); closeDelivery(); await loadOrders(); } catch { /* 失败保留弹窗和原因，可直接重试。 */ } finally { delivering.value = false; } }
+async function retryAutomatic() { if (!deliveryTarget.value || delivering.value) return; await retrySupplierOrAutomatic(deliveryTarget.value.id, "自动发货已完成。", "自动发货尚未完成，请检查订单和卡密库存。"); }
+async function retrySupplierOrder(orderId: number) { if (delivering.value) return; await retrySupplierOrAutomatic(orderId, "供应商订单已提交处理。", "供应商订单尚未完成发货，请查看供应商订单详情。"); }
+async function retrySupplierOrAutomatic(orderId: number, successMessage: string, errorMessage: string) { if (delivering.value) return; delivering.value = true; try { await runTelefunc(() => onRetryAutomaticDelivery({ orderId }), { successMessage, errorMessage }); closeDelivery(); await loadOrders(); } catch { /* runTelefunc already displayed the error toast. */ } finally { delivering.value = false; } }
 function resetAndLoad() { page.value = 1; void loadOrders(); }
 function selectableOrder(row: Order) { return row.status === "CLOSED"; }
 const actionCount = computed(() => actionMode.value === "DELETE_SELECTED" ? selectedIds.value.length : total.value);
@@ -409,12 +482,13 @@ function paymentLabel(value: Order["paymentStatus"]) { return { UNPAID: "待支�
 function statusLabel(value: Order["status"]) { return { PENDING: "待支付", PAID: "已支付", DELIVERED: "已完成", CLOSED: "已关闭", FAILED: "发货失败" }[value]; }
 function statusVariant(value: Order["status"]): "default" | "secondary" | "destructive" | "outline" { return value === "FAILED" ? "destructive" : value === "CLOSED" ? "outline" : value === "PENDING" ? "secondary" : "default"; }
 function deliveryLabel(value: Order["deliveryStatus"]) { return { NOT_DELIVERED: "待发货", DELIVERING: "发货中", DELIVERED: "已发货", FAILED: "发货失败" }[value]; }
+function verifyStatusLabel(value: string) { return ({ PENDING: "待确认", VERIFIED: "已验证", FAILED: "验证失败" } as Record<string, string>)[value] ?? value; }
 function paymentChannelLabel(value: string) { return ({ web: "网页/H5", wap: "H5", face_to_face: "当面付", alipay: "支付宝", wxpay: "微信", qqpay: "QQ 钱包" } as Record<string, string>)[value] ?? value; }
 function deliveryTypeLabel(value: unknown) {
   return { CARD_AUTO: "自动卡密", FIXED_CARD: "固定内容", MANUAL: "手动发货", EXPRESS: "快递发货", SUPPLIER: "供应商履约" }[value as Order["deliveryType"]] ?? "-";
 }
 let autoRefreshTimer: ReturnType<typeof setInterval> | undefined;
-function anyDialogOpen() { return detailOpen.value || deliveryOpen.value || replenishDialogOpen.value || actionDialogOpen.value; }
+function anyDialogOpen() { return detailOpen.value || deliveryOpen.value || deliveryFailConfirmOpen.value || closeDialogOpen.value || replenishDialogOpen.value || actionDialogOpen.value; }
 onMounted(() => {
   void loadOrders();
   // New orders / claimed-paid show up on their own; silent = no spinner flicker,
@@ -422,7 +496,7 @@ onMounted(() => {
   autoRefreshTimer = setInterval(() => {
     if (document.visibilityState === "hidden" || loading.value || anyDialogOpen()) return;
     void loadOrders({ silent: true });
-  }, 3000);
+  }, 10000);
 });
 onBeforeUnmount(() => { if (autoRefreshTimer) clearInterval(autoRefreshTimer); });
 </script>

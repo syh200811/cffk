@@ -79,6 +79,8 @@ export function uploadProductImage(blob: Blob, onProgress: (percent: number) => 
       else reject(new Error(payload?.message || "图片上传失败，请重试。"));
     };
     xhr.onerror = () => reject(new Error("网络不好，图片没传上去，请重试。"));
+    xhr.timeout = 60_000;
+    xhr.ontimeout = () => reject(new Error("IMAGE_UPLOAD_TIMEOUT"));
     xhr.send(form);
   });
 }

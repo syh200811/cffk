@@ -1,7 +1,7 @@
 // Warm the browser HTTP cache with the pageContext JSON Vike fetches on
 // client-side navigation, so tapping ANY same-origin link (storefront
-// product cards, categories, footer, order lookup, login; admin sidebar,
-// bottom nav, edit/detail entries) does not wait on the server. The server
+// product cards, categories, footer, order lookup, login) does not wait on
+// the server. Admin pages are never prefetched (see isAdminPathname). The server
 // marks those responses `private, max-age=8` (see hono.ts), which bounds
 // staleness. Vike's own staticAssets viewport prefetch warms the JS chunks;
 // this module warms the data.
@@ -21,6 +21,26 @@ const SKIP_PREFIXES = [
   "/setup",
 ];
 const SKIP_SEGMENTS = ["/logout", "/sign-out", "/download", "/export"];
+// The admin area lives under a secret first segment (/{ADMIN_PATH}/...), which
+// the client cannot know directly. Every storefront route has a known first
+// segment, so an unknown first segment is the admin root or an admin page;
+// known admin subpaths under it confirm that. Never prefetch admin pages:
+// warming them wastes the merchant's bandwidth and caches private page data.
+const PUBLIC_FIRST_SEGMENTS = new Set([
+  "", "product", "order", "account", "checkout", "payment-result",
+  "login", "signup", "register", "forgot-password", "reset-password",
+  "verify-email", "two-factor", "auth", "setup", "_error",
+]);
+const ADMIN_SUB_SEGMENTS = new Set([
+  "dash", "catalog", "orders", "push", "suppliers", "system", "users", "account",
+]);
+
+/** True for /{adminPath} and /{adminPath}/<admin page> style paths. */
+export function isAdminPathname(pathname: string): boolean {
+  const segments = pathname.split("/").filter(Boolean);
+  if (!segments.length || PUBLIC_FIRST_SEGMENTS.has(segments[0])) return false;
+  return segments.length === 1 || ADMIN_SUB_SEGMENTS.has(segments[1]);
+}
 const SENSITIVE_PARAMS = ["token", "code", "secret", "password", "otp", "signature", "sign"];
 const WARM_TTL_MS = 8_000;
 
@@ -62,6 +82,7 @@ function shouldWarm(url: URL, anchor?: HTMLAnchorElement | null): boolean {
     const rel = anchor.rel?.toLowerCase() ?? "";
     if (rel.includes("external") || rel.includes("nofollow")) return false;
   }
+  if (isAdminPathname(url.pathname)) return false;
   if (SKIP_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return false;
   if (SKIP_SEGMENTS.some((segment) => url.pathname.includes(segment))) return false;
   if (/\.(png|jpe?g|webp|svg|ico|css|js|json|txt|xml|pdf|zip|csv|xlsx?)$/i.test(url.pathname)) return false;
@@ -153,8 +174,8 @@ function scanAnchors(root: ParentNode) {
 
 /**
  * Start watching every same-origin link on the page: links entering the
- * viewport are queued for idle prefetch, and links added later (admin
- * lists render after their data loads) are picked up via MutationObserver.
+ * viewport are queued for idle prefetch, and links added later (lists
+ * render after their data loads) are picked up via MutationObserver.
  * Returns a stop function.
  */
 export function startLinkPrefetch(): () => void {

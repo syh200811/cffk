@@ -6,8 +6,9 @@
   <meta v-if="seo.robots" name="robots" :content="seo.robots" />
   <template v-if="!seo.robots">
     <meta property="og:type" :content="seo.ogType" />
-    <meta property="og:title" :content="seo.title" />
-    <meta property="og:description" :content="seo.description" />
+    <!-- og:title / og:description come from Vike itself (from +title.ts /
+         +description.ts, product-aware on product pages); do not repeat
+         them here or crawlers see duplicates. -->
     <meta property="og:site_name" :content="seo.siteName" />
     <meta v-if="seo.canonicalUrl" property="og:url" :content="seo.canonicalUrl" />
     <meta v-if="seo.imageUrl" property="og:image" :content="seo.imageUrl" />

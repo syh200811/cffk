@@ -1,8 +1,13 @@
 <template>
   <section class="flex w-full flex-col gap-6">
     <AdminPageHeader>
-      <template #actions><div class="flex items-center gap-2"><Button variant="outline" :disabled="saving" @click="goBack">返回商品列表</Button><Button type="submit" form="product-editor-form" :disabled="saving || loading">{{ saving ? "保存中..." : loading ? "加载中..." : editing ? "保存商品" : "创建商品" }}</Button></div></template>
+      <template #actions><div class="flex items-center gap-2"><Button variant="outline" :disabled="saving" @click="goBack">返回商品列表</Button><Button type="submit" form="product-editor-form" :disabled="saving || loading || loadFailed">{{ saving ? "保存中..." : loading ? "加载中..." : editing ? "保存商品" : "创建商品" }}</Button></div></template>
     </AdminPageHeader>
+
+    <div v-if="loadFailed" role="alert" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <span>{{ editing ? "商品详情加载失败，页面里可能不是最新数据，已禁用保存，避免把旧数据覆盖回去。" : "商品数据加载失败，已禁用保存，请重试。" }}</span>
+      <Button variant="outline" size="sm" :disabled="loading" @click="load">{{ loading ? "加载中..." : "重新加载" }}</Button>
+    </div>
 
     <form id="product-editor-form" class="border-t" novalidate @submit.prevent="submit">
       <div class="grid gap-8 px-6 py-6 lg:grid-cols-[minmax(0,3fr)_minmax(20rem,1fr)]">
@@ -148,12 +153,12 @@
                             <SlidersHorizontalIcon data-icon="inline-start" />
                             配置价格/批发
                           </Button>
-                          <Button v-if="editing && !isSupplierProduct" type="button" size="sm" variant="secondary" :disabled="skuSaving" @click="saveSku(sku)">{{ sku.id ? '保存' : '创建' }}</Button>
-                          <Button v-if="editing && sku.id && !isSupplierProduct" type="button" size="sm" variant="outline" class="border-destructive/30 bg-destructive/5 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="skuSaving" @click="removeSku(sku)">
+                          <Button v-if="editing && !isSupplierProduct" type="button" size="sm" variant="secondary" :disabled="skuSaving || loadFailed" @click="saveSku(sku)">{{ sku.id ? '保存' : '创建' }}</Button>
+                          <Button v-if="editing && sku.id && !isSupplierProduct" type="button" size="sm" variant="outline" class="border-destructive/30 bg-destructive/5 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="skuSaving" @click="requestRemoveSku(sku)">
                             <Trash2Icon data-icon="inline-start" />
                             删除
                           </Button>
-                          <Button v-if="!editing || !sku.id" type="button" size="sm" variant="ghost" class="text-muted-foreground hover:text-destructive" :disabled="saving" @click="discardSku(sku)">
+                          <Button v-if="!editing || !sku.id" type="button" size="sm" variant="ghost" class="text-muted-foreground hover:text-destructive" :disabled="saving" @click="requestRemoveSku(sku)">
                             <Trash2Icon data-icon="inline-start" />
                             移除
                           </Button>
@@ -295,7 +300,7 @@
           </FieldGroup>
         </aside>
       </div>
-      <div class="flex items-center justify-end gap-2 border-t px-6 py-4"><Button type="button" variant="outline" :disabled="saving || loading" @click="goBack">取消</Button><Button type="submit" :disabled="saving || loading">{{ saving ? "保存中..." : loading ? "加载中..." : editing ? "保存商品" : "创建商品" }}</Button></div>
+      <div class="flex items-center justify-end gap-2 border-t px-6 py-4"><Button type="button" variant="outline" :disabled="saving || loading" @click="goBack">取消</Button><Button type="submit" :disabled="saving || loading || loadFailed">{{ saving ? "保存中..." : loading ? "加载中..." : editing ? "保存商品" : "创建商品" }}</Button></div>
     </form>
 
     <MediaPickerDialog v-model:open="mediaPickerOpen" @select="setFieldValue('coverImage', $event)" />
@@ -319,6 +324,19 @@
       :wholesale-tiers="activePricingSku?.wholesaleTiers ?? []"
       @save="applySkuPricing"
     />
+
+    <Dialog v-model:open="skuDeleteDialogOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>确认删除规格「{{ skuDeleteTarget?.name || "默认规格" }}」？</DialogTitle>
+          <DialogDescription>删除后这个规格就没了，买家不能再选它，此操作不可恢复。已有订单或卡密的规格会被系统拦下删不掉。</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="skuSaving" @click="skuDeleteDialogOpen = false">取消</Button>
+          <Button type="button" variant="destructive" :disabled="skuSaving" @click="confirmRemoveSku">{{ skuSaving ? "删除中..." : "确认删除" }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog v-model:open="deliveryChangeDialogOpen">
       <DialogContent class="sm:max-w-md">
@@ -398,7 +416,9 @@ const paymentProviderIds = ref<number[] | null>(null);
 const paymentProviderOptions = ref<PaymentChannelOption[]>([]);
 const paymentChannelsDialogOpen = ref(false);
 const popupNoticeDialogOpen = ref(false);
-const saving = ref(false); const loading = ref(false); const mediaPickerOpen = ref(false); const slugTouched = ref(Boolean(props.productId));
+const saving = ref(false); const loading = ref(false); const loadFailed = ref(false); const skuDeleteDialogOpen = ref(false); const skuDeleteTarget = ref<SkuDraft | null>(null);
+// 加载时的库存快照：保存时若库存没被改过，就用服务端最新库存提交，避免旧页面覆盖期间卖掉的库存。
+const loadedStockBySkuId = new Map<number, number | null>(); const mediaPickerOpen = ref(false); const slugTouched = ref(Boolean(props.productId));
 const coverFileInput = ref<HTMLInputElement | null>(null);
 const coverUploading = ref(false);
 const coverUploadStatus = ref("");
@@ -423,9 +443,13 @@ async function onCoverFilePicked(event: Event) {
   } catch (error) {
     const message = error instanceof Error && error.message === "IMAGE_DECODE_FAILED"
       ? "这张图打不开，请换一张照片。"
-      : error instanceof Error && error.message === "IMAGE_TOO_LARGE"
-        ? "图片太大了，请换一张小一点的。"
-        : error instanceof Error ? error.message : "图片上传失败，请重试。";
+      : error instanceof Error && error.message === "IMAGE_ENCODE_FAILED"
+        ? "这张图处理失败，请换一张照片再试。"
+        : error instanceof Error && error.message === "IMAGE_TOO_LARGE"
+          ? "图片太大了，请换一张小一点的。"
+          : error instanceof Error && error.message === "IMAGE_UPLOAD_TIMEOUT"
+            ? "图片上传超时（超过 60 秒），请检查网络后重试。"
+            : error instanceof Error ? error.message : "图片上传失败，请重试。";
     coverUploadMessage.value = message;
     toast.error(message);
   } finally {
@@ -602,6 +626,7 @@ function confirmDeliveryTypeChange() {
   const next = pendingDeliveryType.value;
   if (!next) return;
   deliveryChanging.value = true;
+    loadedStockBySkuId.clear();
   try {
     // 保留 ID，使已有订单/卡密继续引用原记录；保存商品时会覆盖这些 SKU 的全部可配置字段。
     skuDrafts.value.forEach((sku, index) => {
@@ -626,10 +651,27 @@ function confirmDeliveryTypeChange() {
     deliveryChanging.value = false;
   }
 }
-async function saveSku(sku: SkuDraft) { if (!props.productId) return; skuSaving.value = true; try { const input: ProductSkuSaveInput = { id: sku.id, productId: props.productId, name: sku.name, price: sku.price, originalPrice: sku.originalPrice, costPrice: sku.costPrice, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, status: sku.status, deliveryType: deliveryType.value, fixedDeliveryContent: sku.fixedDeliveryContent, physicalStock: toPhysicalStock(sku.physicalStock, deliveryType.value), minBuy: sku.minBuy, maxBuy: sku.maxBuy, sort: sku.sort, translations: { ...sku.translations } }; const saved = await runTelefunc(() => onSaveProductSku(input), { successMessage: sku.id ? "SKU 已保存。" : "SKU 已创建。" }); Object.assign(sku, { ...saved, clientKey: sku.clientKey, price: formatCentsAsYuan(saved.price), originalPrice: saved.originalPrice !== null && saved.originalPrice !== undefined ? formatCentsAsYuan(saved.originalPrice) : "", costPrice: saved.costPrice !== null && saved.costPrice !== undefined ? formatCentsAsYuan(saved.costPrice) : "", wholesaleTiers: formatWholesaleTiersForAdmin(parseWholesaleTiers(saved.wholesalePricingJson)), fixedDeliveryContent: saved.fixedDeliveryContent ?? "" }); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { skuSaving.value = false; } }
-async function removeSku(sku: SkuDraft) { if (!sku.id) return; skuSaving.value = true; try { await runTelefunc(() => onDeleteProductSku({ id: sku.id! }), { successMessage: "SKU 已删除。" }); skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { skuSaving.value = false; } }
-function discardSku(sku: SkuDraft) { skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); }
-async function load() { loading.value = true; try { const catalog = await runTelefunc(() => onGetCatalogAdminData()); categories.value = catalog.categories; try { const paymentData = await runTelefunc(() => onGetPaymentProviders()); paymentProviderOptions.value = paymentData.providers.map((provider) => ({ id: provider.id, name: provider.name, displayName: provider.displayName, providerTitle: provider.providerTitle, isEnabled: provider.isEnabled && provider.valid })); } catch { paymentProviderOptions.value = []; } if (props.productId) { const detail = await runTelefunc(() => onGetProductAdminDetail({ id: props.productId! })); resetForm({ values: productDetailToForm(detail.product) }); syncTranslations(detail.product.translations); customFields.value = detail.product.customFields ?? []; paymentProviderIds.value = detail.product.paymentProviderIds ?? null; cardInventory.value = detail.cardInventory; deliveryType.value = detail.skus[0]?.deliveryType === "SUPPLIER" ? "CARD_AUTO" : detail.skus[0]?.deliveryType ?? "MANUAL"; skuDrafts.value = detail.skus.map((sku) => ({ ...sku, productId: props.productId!, clientKey: `sku-${sku.id}`, originalPrice: sku.originalPrice ?? "", costPrice: sku.costPrice ?? "", wholesaleTiers: (sku.wholesaleTiers ?? []).map((tier) => ({ ...tier })), fixedDeliveryContent: sku.fixedDeliveryContent ?? "", translations: { "zh-TW": { name: sku.translations?.["zh-TW"]?.name ?? "" }, "en-US": { name: sku.translations?.["en-US"]?.name ?? "" } } })); } else { resetForm({ values: defaultProductForm(activeCategories.value[0]?.id ?? null) }); syncTranslations(undefined); deliveryType.value = "MANUAL"; skuDrafts.value = []; paymentProviderIds.value = null; addSku(); } } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { loading.value = false; } }
+// 库存防旧覆盖：服务端要求每次都提交 physicalStock（省略会报错），所以库存没被手动改过的规格，
+// 保存前重新拉一次详情，用服务端最新库存提交；拉取失败则放弃本次保存，宁可不存也不能覆盖。
+async function freshStockForUnchanged(skus: SkuDraft[]): Promise<Map<number, number | null> | null> {
+  if (!props.productId) return new Map();
+  const unchangedIds = new Set(skus.filter((sku) => sku.id && loadedStockBySkuId.has(sku.id)
+    && toPhysicalStock(sku.physicalStock, deliveryType.value) === toPhysicalStock(loadedStockBySkuId.get(sku.id) ?? null, deliveryType.value)).map((sku) => sku.id!));
+  if (!unchangedIds.size) return new Map();
+  try {
+    const detail = await runTelefunc(() => onGetProductAdminDetail({ id: props.productId! }), { notifyError: false });
+    const fresh = new Map(detail.skus.filter((sku) => unchangedIds.has(sku.id)).map((sku) => [sku.id, sku.physicalStock] as const));
+    if (fresh.size !== unchangedIds.size) throw new Error("SKU_MISSING");
+    return fresh;
+  } catch {
+    toast.error("保存前刷新最新库存失败，为避免旧库存覆盖新数据，这次没保存，请重试。");
+    return null;
+  }
+}
+async function saveSku(sku: SkuDraft) { if (!props.productId || skuSaving.value || loadFailed.value) return; skuSaving.value = true; try { const freshStock = await freshStockForUnchanged([sku]); if (!freshStock) return; const physicalStock = sku.id && freshStock.has(sku.id) ? toPhysicalStock(freshStock.get(sku.id) ?? null, deliveryType.value) : toPhysicalStock(sku.physicalStock, deliveryType.value); const input: ProductSkuSaveInput = { id: sku.id, productId: props.productId, name: sku.name, price: sku.price, originalPrice: sku.originalPrice, costPrice: sku.costPrice, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, status: sku.status, deliveryType: deliveryType.value, fixedDeliveryContent: sku.fixedDeliveryContent, physicalStock, minBuy: sku.minBuy, maxBuy: sku.maxBuy, sort: sku.sort, translations: { ...sku.translations } }; const saved = await runTelefunc(() => onSaveProductSku(input), { successMessage: sku.id ? "SKU 已保存。" : "SKU 已创建。" }); Object.assign(sku, { ...saved, clientKey: sku.clientKey, price: formatCentsAsYuan(saved.price), originalPrice: saved.originalPrice !== null && saved.originalPrice !== undefined ? formatCentsAsYuan(saved.originalPrice) : "", costPrice: saved.costPrice !== null && saved.costPrice !== undefined ? formatCentsAsYuan(saved.costPrice) : "", wholesaleTiers: formatWholesaleTiersForAdmin(parseWholesaleTiers(saved.wholesalePricingJson)), fixedDeliveryContent: saved.fixedDeliveryContent ?? "" }); if (saved.id) loadedStockBySkuId.set(saved.id, saved.physicalStock); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { skuSaving.value = false; } }
+function requestRemoveSku(sku: SkuDraft) { if (skuSaving.value) return; skuDeleteTarget.value = sku; skuDeleteDialogOpen.value = true; }
+async function confirmRemoveSku() { const sku = skuDeleteTarget.value; if (!sku || skuSaving.value) return; if (!sku.id) { skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); skuDeleteDialogOpen.value = false; skuDeleteTarget.value = null; return; } skuSaving.value = true; try { await runTelefunc(() => onDeleteProductSku({ id: sku.id! }), { successMessage: "规格已删除。" }); skuDrafts.value = skuDrafts.value.filter((item) => item !== sku); loadedStockBySkuId.delete(sku.id); skuDeleteDialogOpen.value = false; skuDeleteTarget.value = null; } catch { /* 失败保留弹窗，可直接重试。 */ } finally { skuSaving.value = false; } }
+async function load() { loading.value = true; loadFailed.value = false; try { const catalog = await runTelefunc(() => onGetCatalogAdminData()); categories.value = catalog.categories; try { const paymentData = await runTelefunc(() => onGetPaymentProviders()); paymentProviderOptions.value = paymentData.providers.map((provider) => ({ id: provider.id, name: provider.name, displayName: provider.displayName, providerTitle: provider.providerTitle, isEnabled: provider.isEnabled && provider.valid })); } catch { paymentProviderOptions.value = []; } if (props.productId) { const detail = await runTelefunc(() => onGetProductAdminDetail({ id: props.productId! })); resetForm({ values: productDetailToForm(detail.product) }); syncTranslations(detail.product.translations); customFields.value = detail.product.customFields ?? []; paymentProviderIds.value = detail.product.paymentProviderIds ?? null; cardInventory.value = detail.cardInventory; deliveryType.value = detail.skus[0]?.deliveryType === "SUPPLIER" ? "CARD_AUTO" : detail.skus[0]?.deliveryType ?? "MANUAL"; loadedStockBySkuId.clear(); for (const sku of detail.skus) loadedStockBySkuId.set(sku.id, sku.physicalStock); skuDrafts.value = detail.skus.map((sku) => ({ ...sku, productId: props.productId!, clientKey: `sku-${sku.id}`, originalPrice: sku.originalPrice ?? "", costPrice: sku.costPrice ?? "", wholesaleTiers: (sku.wholesaleTiers ?? []).map((tier) => ({ ...tier })), fixedDeliveryContent: sku.fixedDeliveryContent ?? "", translations: { "zh-TW": { name: sku.translations?.["zh-TW"]?.name ?? "" }, "en-US": { name: sku.translations?.["en-US"]?.name ?? "" } } })); } else { resetForm({ values: defaultProductForm(activeCategories.value[0]?.id ?? null) }); syncTranslations(undefined); deliveryType.value = "MANUAL"; skuDrafts.value = []; paymentProviderIds.value = null; addSku(); } } catch { loadFailed.value = true; /* runTelefunc 已显示统一错误提示。 */ } finally { loading.value = false; } }
 
 // 校验失败不只弹红框：说清哪没填，并自动滚到那个字段。
 function scrollToField(id: string) {
@@ -668,10 +710,11 @@ function onInvalidForm(errors: Record<string, string | undefined>) {
   const id = fieldIds[first[0]];
   if (id) scrollToField(id);
 }
-const submit = handleSubmit(async (form) => { if (!validateSkus()) return; saving.value = true; try { if (isSupplierProduct.value && props.productId) {
+const submit = handleSubmit(async (form) => { if (loadFailed.value) { toast.error("商品详情没加载成功，先点「重新加载」，成功后再保存。"); return; } if (!validateSkus()) return; saving.value = true; try { if (isSupplierProduct.value && props.productId) {
       await runTelefunc(() => onSaveSupplierProductPresentation({ id: props.productId!, categoryId: form.categoryId || null, name: form.name, slug: form.slug, subtitle: form.subtitle, coverImage: form.coverImage, description: form.description, purchaseNote: form.purchaseNote, popupNotice: form.popupNotice, status: form.status, sort: form.sort, paymentProviderIds: paymentProviderIds.value, translations: { ...translations }, skus: skuDrafts.value.map((sku) => ({ id: sku.id!, name: sku.name, price: sku.price, status: sku.status, sort: sku.sort })) }), { successMessage: "供应商商品已保存。" });
     } else {
-      await runTelefunc(() => onSaveProduct(formToSaveInput(form, skuDrafts.value.map(({ id, productId: _productId, clientKey: _clientKey, fulfillmentSource: _fulfillmentSource, ...sku }) => ({ ...sku, deliveryType: deliveryType.value, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, physicalStock: toPhysicalStock(sku.physicalStock, deliveryType.value), ...(editing.value && id ? { id } : {}) })), deliveryType.value, { ...translations }, customFields.value, paymentProviderIds.value)), { successMessage: props.productId ? "商品已保存。" : "商品已创建。" });
+      const freshStock = await freshStockForUnchanged(skuDrafts.value); if (!freshStock) return;
+      await runTelefunc(() => onSaveProduct(formToSaveInput(form, skuDrafts.value.map(({ id, productId: _productId, clientKey: _clientKey, fulfillmentSource: _fulfillmentSource, ...sku }) => ({ ...sku, deliveryType: deliveryType.value, wholesaleTiers: deliveryType.value === "FIXED_CARD" ? [] : sku.wholesaleTiers, physicalStock: id && freshStock.has(id) ? toPhysicalStock(freshStock.get(id) ?? null, deliveryType.value) : toPhysicalStock(sku.physicalStock, deliveryType.value), ...(editing.value && id ? { id } : {}) })), deliveryType.value, { ...translations }, customFields.value, paymentProviderIds.value)), { successMessage: props.productId ? "商品已保存。" : "商品已创建。" });
     } goBack(); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { saving.value = false; } }, ({ errors }) => onInvalidForm(errors));
 onMounted(load);
 </script>

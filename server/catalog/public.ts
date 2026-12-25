@@ -10,7 +10,7 @@ import { buildLocalizedOptionalText, buildLocalizedText, type LocalizedNullableT
 import { convertFromBaseMinor, formatMinor, type CurrencyCode } from "@/lib/money";
 import { parseWholesaleTiers, type PublicWholesaleTier } from "@/lib/wholesale-pricing";
 import { getSiteSettings, storeCurrency, storeExchangeRate } from "@/server/site/public-settings";
-import { sanitizeProductPopupNotice } from "./product-description";
+import { sanitizeProductDescription, sanitizeProductPopupNotice } from "./product-description";
 
 export type PublicSku = {
   id: number;
@@ -85,6 +85,17 @@ function safeSanitizedPopupNotice(value: string | null | undefined): string | nu
   if (!value) return null;
   try {
     return sanitizeProductPopupNotice(value);
+  } catch {
+    return null;
+  }
+}
+
+// Descriptions saved before save-time sanitizing existed may still hold raw
+// HTML; sanitize on the way out so legacy rows cannot inject markup.
+function safeSanitizedDescription(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    return sanitizeProductDescription(value);
   } catch {
     return null;
   }
@@ -207,9 +218,12 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
   const sanitizedTranslations: ContentTranslations = { ...translations };
   for (const locale of ["zh-TW", "en-US"] as const) {
     const entry = sanitizedTranslations[locale];
-    if (entry && entry.popupNotice !== undefined) {
-      sanitizedTranslations[locale] = { ...entry, popupNotice: safeSanitizedPopupNotice(entry.popupNotice) ?? undefined };
-    }
+    if (!entry) continue;
+    sanitizedTranslations[locale] = {
+      ...entry,
+      ...(entry.popupNotice !== undefined ? { popupNotice: safeSanitizedPopupNotice(entry.popupNotice) ?? undefined } : {}),
+      ...(entry.description !== undefined ? { description: safeSanitizedDescription(entry.description) ?? undefined } : {}),
+    };
   }
   const categoryTrail: PublicCategoryCrumb[] = [];
   if (item.categoryId !== null && item.categoryName !== null && item.categorySlug && item.categorySlug !== "default") {
@@ -237,7 +251,7 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
     slug: item.slug,
     subtitle: buildLocalizedOptionalText(item.subtitle, translations, "subtitle"),
     coverImage: item.coverImage,
-    description: buildLocalizedOptionalText(item.description, translations, "description"),
+    description: buildLocalizedOptionalText(safeSanitizedDescription(item.description), sanitizedTranslations, "description"),
     popupNotice: buildLocalizedOptionalText(safeSanitizedPopupNotice(item.popupNotice), sanitizedTranslations, "popupNotice"),
     purchaseNote: item.purchaseNote,
     manualDeliveryHint: item.manualDeliveryHint,

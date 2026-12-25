@@ -1,0 +1,17 @@
+# Workers Static Assets headers (copied to dist/client/_headers by Vite).
+# /assets/chunks|entries|static hold content-hashed build files, so they
+# can be cached forever; a new deploy ships new filenames. Brand images
+# under /assets/*.jpg are Worker routes (server/hono.ts), not static
+# assets, and already send immutable cache headers themselves.
+/assets/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/entries/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

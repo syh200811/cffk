@@ -257,6 +257,9 @@ export const order = sqliteTable(
     contactType: text("contactType", { enum: ["EMAIL", "QQ", "TELEGRAM", "OTHER"] }).notNull().default("EMAIL"),
     contactValue: text("contactValue"),
     contactEmailNormalized: text("contactEmailNormalized"),
+    // SHA-256 of the buyer IP (never the raw address). Lets guest pending
+    // orders be capped per IP so one visitor cannot hoard reserved stock.
+    buyerIpHash: text("buyerIpHash"),
     buyerNote: text("buyerNote"),
     customFieldsJson: text("customFieldsJson"),
     paymentProviderId: integer("paymentProviderId"),
@@ -295,6 +298,7 @@ export const order = sqliteTable(
     index("order_productId_paymentStatus_idx").on(table.productId, table.paymentStatus),
     index("order_ownerUserId_createdAt_idx").on(table.ownerUserId, table.createdAt),
     index("order_guestEmail_createdAt_idx").on(table.contactEmailNormalized, table.createdAt),
+    index("order_buyerIpHash_status_idx").on(table.buyerIpHash, table.status),
     index("order_status_createdAt_idx").on(table.status, table.createdAt),
     index("order_paymentStatus_createdAt_idx").on(table.paymentStatus, table.createdAt),
     index("order_deliveryStatus_createdAt_idx").on(table.deliveryStatus, table.createdAt),
@@ -308,7 +312,9 @@ export const card = sqliteTable(
     productId: integer("productId").notNull().references(() => productV2.id),
     productSkuId: integer("productSkuId").references(() => productSku.id),
     content: text("content").notNull(),
-    status: text("status", { enum: ["UNUSED", "SOLD", "DISABLED"] }).notNull().default("UNUSED"),
+    // RESERVED: held for one unpaid CARD_AUTO order (orderId set) so pending
+    // orders cannot oversell; released back to UNUSED when the order closes.
+    status: text("status", { enum: ["UNUSED", "RESERVED", "SOLD", "DISABLED"] }).notNull().default("UNUSED"),
     batchNo: text("batchNo"),
     orderId: integer("orderId").references(() => order.id, { onDelete: "set null" }),
     soldAt: integer("soldAt", { mode: "timestamp_ms" }),

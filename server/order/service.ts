@@ -51,6 +51,8 @@ export type CreateOrderInput = {
   address?: PaymentAddressInput;
   discountCode?: string;
   allowPendingPayment?: boolean;
+  /** Buyer IP for guest pending-order caps; only its hash is stored. */
+  clientIp?: string | null;
 };
 
 export type CreatedOrder = {
@@ -110,8 +112,7 @@ export function normalizeOrderContact(contactType: ContactType, value: string | 
  */
 export function orderAccessCondition(ownerUserId: string | null, email?: string) {
   const normalizedEmail = normalizeOrderEmail(email ?? "");
-  if (ownerUserId && !normalizedEmail) return eq(order.ownerUserId, ownerUserId);
-  return and(
+  const guestAccess = and(
     isNull(order.ownerUserId),
     or(
       isNull(order.contactEmailNormalized),
@@ -120,6 +121,55 @@ export function orderAccessCondition(ownerUserId: string | null, email?: string)
         : sql`0 = 1`,
     ),
   );
+  if (!ownerUserId) return guestAccess;
+  if (!normalizedEmail) return eq(order.ownerUserId, ownerUserId);
+  // A logged-in buyer who also supplies an email (the checkout page always
+  // sends the contact it collected) must still reach their own account
+  // orders, and may additionally reach guest orders under that email —
+  // exactly what a guest presenting the same email could already do, so
+  // this widens usability without weakening the ownership check.
+  return or(eq(order.ownerUserId, ownerUserId), guestAccess);
+}
+
+/**
+ * Pending-order caps per buyer identity. Unclaimed orders auto-close in
+ * 5 minutes, but five of them can still pin reserved card stock; claimed
+ * ("我已付款") orders wait up to 24h for merchant confirmation, so their
+ * cap is tighter. Closed/paid orders never count.
+ */
+export const MAX_UNCLAIMED_PENDING_ORDERS = 5;
+export const MAX_CLAIMED_PENDING_ORDERS = 3;
+
+export async function hashBuyerIp(clientIp: string | null | undefined): Promise<string | null> {
+  const normalized = clientIp?.trim();
+  if (!normalized) return null;
+  const payload = new TextEncoder().encode(`order-buyer-ip:${normalized}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", payload));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+type PendingIdentity = { ownerUserId: string } | { buyerIpHash: string };
+
+function pendingIdentityCondition(identity: PendingIdentity) {
+  return "ownerUserId" in identity
+    ? eq(order.ownerUserId, identity.ownerUserId)
+    : and(isNull(order.ownerUserId), eq(order.buyerIpHash, identity.buyerIpHash));
+}
+
+async function countPendingOrders(db: ReturnType<typeof createDrizzleDb>, identity: PendingIdentity) {
+  const [row] = await db
+    .select({
+      unclaimed: sql<number>`coalesce(sum(case when ${order.buyerClaimedPaidAt} is null then 1 else 0 end), 0)`,
+      claimed: sql<number>`coalesce(sum(case when ${order.buyerClaimedPaidAt} is not null then 1 else 0 end), 0)`,
+    })
+    .from(order)
+    .where(and(eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), pendingIdentityCondition(identity)));
+  return { unclaimed: Number(row?.unclaimed ?? 0), claimed: Number(row?.claimed ?? 0) };
+}
+
+function assertPendingOrderCaps(counts: { unclaimed: number; claimed: number }) {
+  if (counts.claimed >= MAX_CLAIMED_PENDING_ORDERS) fail("ORDER_TOO_MANY_CLAIMED_PENDING");
+  if (counts.unclaimed >= MAX_UNCLAIMED_PENDING_ORDERS) fail("ORDER_TOO_MANY_PENDING");
 }
 
 function addressSnapshot(address: PaymentAddressInput): AddressSnapshot {
@@ -214,15 +264,25 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
   const amount = Math.max(0, chargeOriginalAmount - chargeDiscountAmount);
   const baseAmount = convertToBaseMinor(amount, currency, exchangeRate);
   if (amount > 0 && input.allowPendingPayment === false) fail("PAYMENT_ADAPTER_NOT_AVAILABLE");
+  const buyerIpHash = await hashBuyerIp(input.clientIp);
+  // Guests are capped by IP, accounts by user id. With neither (local dev
+  // without a forwarded IP) there is no identity to cap and checkout must
+  // not break, so the check is skipped rather than bucketing everyone.
+  const pendingIdentity: PendingIdentity | null = ownerUserId
+    ? { ownerUserId }
+    : buyerIpHash
+      ? { buyerIpHash }
+      : null;
+  if (pendingIdentity) assertPendingOrderCaps(await countPendingOrders(db, pendingIdentity));
   const orderNo = generateOrderNo();
   const paymentChannel = normalizePaymentChannel(input.paymentProvider, input.paymentChannel);
   const productTranslations = readContentTranslations(item.translationsJson, PRODUCT_TRANSLATION_FIELDS);
   const productNameSnapshot = localizeContentText(item.name, productTranslations, input.locale, "name") ?? item.name;
   const productSkuNameSnapshot = localizeContentText(sku.name, readContentTranslations(sku.translationsJson, SKU_TRANSLATION_FIELDS), input.locale, "name") ?? sku.name;
   const statements: D1PreparedStatement[] = [
-    database.prepare("INSERT INTO `order` (orderNo, ownerUserId, productId, productSkuId, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, contactType, contactValue, contactEmailNormalized, buyerNote, customFieldsJson, paymentProviderId, paymentProviderNameSnapshot, locale, addressSnapshotJson, paymentProvider, paymentChannel, fulfillmentSourceSnapshot, deliveryTypeSnapshot, fixedDeliveryContentSnapshot, physicalStockReserved, discountCodeId, discountCodeStr, originalAmount, discountAmount, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+    database.prepare("INSERT INTO `order` (orderNo, ownerUserId, productId, productSkuId, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, contactType, contactValue, contactEmailNormalized, buyerIpHash, buyerNote, customFieldsJson, paymentProviderId, paymentProviderNameSnapshot, locale, addressSnapshotJson, paymentProvider, paymentChannel, fulfillmentSourceSnapshot, deliveryTypeSnapshot, fixedDeliveryContentSnapshot, physicalStockReserved, discountCodeId, discountCodeStr, originalAmount, discountAmount, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
       orderNo, ownerUserId, item.id, sku.id, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, contact.contactType, contact.contactValue,
-      contact.contactEmailNormalized, input.buyerNote?.trim() || null,
+      contact.contactEmailNormalized, buyerIpHash, input.buyerNote?.trim().slice(0, 500) || null,
       customFieldsSnapshotJson,
       input.paymentProviderId ?? null,
       input.paymentProviderNameSnapshot?.trim() || null,
@@ -233,6 +293,31 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
       now, now,
     ),
   ];
+  if (pendingIdentity) {
+    // Atomic re-check inside the batch (the pre-check above only picks the
+    // friendly error): concurrent creates cannot slip past the caps, and
+    // running before the INSERT keeps this order out of its own count.
+    const identitySql = "ownerUserId" in pendingIdentity
+      ? "ownerUserId = ?"
+      : "ownerUserId IS NULL AND buyerIpHash = ?";
+    const identityValue = "ownerUserId" in pendingIdentity ? pendingIdentity.ownerUserId : pendingIdentity.buyerIpHash;
+    statements.unshift(
+      database.prepare(`INSERT INTO transactionGuard (id, value) VALUES (1, CASE WHEN
+        (SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NULL AND ${identitySql}) < ${MAX_UNCLAIMED_PENDING_ORDERS}
+        AND (SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NOT NULL AND ${identitySql}) < ${MAX_CLAIMED_PENDING_ORDERS}
+        THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET value = excluded.value`).bind(identityValue, identityValue),
+    );
+  }
+  const reserveCards = !isSupplier && sku.deliveryType === "CARD_AUTO";
+  if (reserveCards) {
+    // Pin this order's cards in the same batch: pending orders hold real
+    // stock, so the storefront count (UNUSED only) can never oversell and
+    // a paid order always has its cards waiting in the allocator.
+    statements.push(
+      database.prepare("UPDATE card SET status = 'RESERVED', orderId = (SELECT id FROM `order` WHERE orderNo = ?), updatedAt = ? WHERE id IN (SELECT id FROM card WHERE productSkuId = ? AND status = 'UNUSED' ORDER BY id LIMIT ?)").bind(orderNo, now, sku.id, quantity),
+      database.prepare("INSERT INTO transactionGuard (id, value) VALUES (1, CASE WHEN changes() = ? THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET value = excluded.value").bind(quantity),
+    );
+  }
   if (reservePhysical) {
     statements.push(
       database.prepare("UPDATE productSku SET physicalStock = physicalStock - ?, updatedAt = ? WHERE id = ? AND physicalStock >= ?").bind(quantity, now, sku.id, quantity),
@@ -241,7 +326,9 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
   }
   if (discountId !== null) {
     statements.push(
-      database.prepare("UPDATE discountCode SET reservedCount = reservedCount + 1, updatedAt = ? WHERE id = ? AND isActive = 1 AND (maxUses IS NULL OR usedCount + reservedCount < maxUses)").bind(now, discountId),
+      // Re-check expiry at reserve time: validation above may have run
+      // moments before the coupon lapsed.
+      database.prepare("UPDATE discountCode SET reservedCount = reservedCount + 1, updatedAt = ? WHERE id = ? AND isActive = 1 AND (expiresAt IS NULL OR expiresAt > ?) AND (maxUses IS NULL OR usedCount + reservedCount < maxUses)").bind(now, discountId, now),
       database.prepare("INSERT INTO transactionGuard (id, value) VALUES (1, changes()) ON CONFLICT(id) DO UPDATE SET value = excluded.value"),
     );
   }
@@ -249,12 +336,15 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
     await database.batch(statements);
   } catch (cause) {
     if (String(cause).includes("transactionGuard_value_check")) {
+      if (pendingIdentity) assertPendingOrderCaps(await countPendingOrders(db, pendingIdentity));
+      if (reserveCards && (await countAvailableCards(database, sku.id)) < quantity) fail("PRODUCT_STOCK_NOT_ENOUGH");
       if (reservePhysical) {
         const [currentSku] = await db.select({ physicalStock: productSku.physicalStock }).from(productSku).where(eq(productSku.id, sku.id)).limit(1);
         if ((currentSku?.physicalStock ?? 0) < quantity) fail("PRODUCT_STOCK_NOT_ENOUGH");
       }
       if (discountId !== null) {
-        const [currentDiscount] = await db.select({ isActive: discountCode.isActive, maxUses: discountCode.maxUses, usedCount: discountCode.usedCount, reservedCount: discountCode.reservedCount }).from(discountCode).where(eq(discountCode.id, discountId)).limit(1);
+        const [currentDiscount] = await db.select({ isActive: discountCode.isActive, maxUses: discountCode.maxUses, usedCount: discountCode.usedCount, reservedCount: discountCode.reservedCount, expiresAt: discountCode.expiresAt }).from(discountCode).where(eq(discountCode.id, discountId)).limit(1);
+        if (currentDiscount?.expiresAt && currentDiscount.expiresAt.getTime() <= now) fail("DISCOUNT_CODE_EXPIRED");
         if (!currentDiscount || !currentDiscount.isActive || (currentDiscount.maxUses !== null && currentDiscount.usedCount + currentDiscount.reservedCount >= currentDiscount.maxUses)) fail("DISCOUNT_CODE_EXHAUSTED");
       }
     }
@@ -583,6 +673,10 @@ export async function closePendingOrder(database: D1Database, orderId: number, r
   // cancels / timeout closes release stock exactly once).
   const claimGuard = reason.buyerCancelled ? " AND buyerClaimedPaidAt IS NULL" : "";
   const statements: D1PreparedStatement[] = [];
+  // Release cards reserved at checkout in the same batch; the EXISTS guard
+  // (plus the PENDING->CLOSED transition below) makes release exactly-once
+  // across buyer cancel, timeout close and admin close.
+  statements.push(database.prepare(`UPDATE card SET status = 'UNUSED', orderId = NULL, updatedAt = ? WHERE orderId = ? AND status = 'RESERVED' AND EXISTS (SELECT 1 FROM \`order\` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID'${claimGuard})`).bind(now, orderId, orderId));
   if (record.physicalStockReserved && record.productSkuId !== null) statements.push(database.prepare(`UPDATE productSku SET physicalStock = physicalStock + ?, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM \`order\` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID' AND physicalStockReserved = 1${claimGuard})`).bind(record.quantity, now, record.productSkuId, orderId));
   if (record.discountCodeId !== null) statements.push(database.prepare(`UPDATE discountCode SET reservedCount = CASE WHEN reservedCount > 0 THEN reservedCount - 1 ELSE 0 END, updatedAt = ? WHERE id = ? AND EXISTS (SELECT 1 FROM \`order\` WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID'${claimGuard})`).bind(now, record.discountCodeId, orderId));
   const orderUpdateIndex = statements.length;
