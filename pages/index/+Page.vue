@@ -155,6 +155,10 @@
           </details>
         </div>
       </section>
+
+      <div class="mb-4 sm:mb-6">
+        <SupportGroupCard />
+      </div>
     </div>
 
     <StorefrontFooter />
@@ -202,6 +206,7 @@ import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import PublicNav from "@/components/storefront/PublicNav.vue";
 import StorefrontFooter from "@/components/storefront/StorefrontFooter.vue";
+import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";

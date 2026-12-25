@@ -16,7 +16,8 @@ import { env } from "./env";
 import { handleDujiaoSupplierCallback } from "./supplier/callback";
 import { LOGO_CAT_DATA_URI } from "@/lib/logo-cat";
 import { BG_SNOW_CAT_DATA_URI } from "@/lib/bg-snow-cat";
-import { LOGO_CAT_URL, BG_SNOW_CAT_URL } from "@/lib/brand-assets";
+import { SUPPORT_QR_DATA_URI } from "@/lib/support-qr";
+import { LOGO_CAT_URL, BG_SNOW_CAT_URL, SUPPORT_QR_URL } from "@/lib/brand-assets";
 
 // Decode each embedded brand image once per isolate and serve it as a
 // real cacheable asset instead of inlining ~145KB of base64 into HTML.
@@ -78,7 +79,7 @@ function getApp() {
     }
   }
   app.post("/api/suppliers/dujiao-next/callback/:accountId", async (context) => handleDujiaoSupplierCallback(context.env.DB, context.req.param("accountId"), context.req.raw));
-  for (const [path, dataUri] of [[LOGO_CAT_URL, LOGO_CAT_DATA_URI], [BG_SNOW_CAT_URL, BG_SNOW_CAT_DATA_URI]] as const) {
+  for (const [path, dataUri] of [[LOGO_CAT_URL, LOGO_CAT_DATA_URI], [BG_SNOW_CAT_URL, BG_SNOW_CAT_DATA_URI], [SUPPORT_QR_URL, SUPPORT_QR_DATA_URI]] as const) {
     app.get(path, (context) => {
       const bytes = brandImageBytes(path, dataUri);
       return context.body(bytes.buffer as ArrayBuffer, 200, {

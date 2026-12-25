@@ -32,6 +32,9 @@
           <Button v-if="order && shouldPollOrder(order)" variant="outline" size="sm" :disabled="refreshing" @click="refreshOrder">{{ refreshing ? messages.paymentResult.refreshing : messages.paymentResult.refresh }}</Button>
         </CardFooter>
       </Card>
+      <div class="mt-4">
+        <SupportGroupCard />
+      </div>
     </section>
   </main>
 </template>
@@ -42,6 +45,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import OrderProgress from "@/components/storefront/OrderProgress.vue";
+import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
 import { shouldPollOrder } from "@/lib/order-progress";
 import PublicNav from "@/components/storefront/PublicNav.vue";
 import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";

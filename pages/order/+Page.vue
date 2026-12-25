@@ -152,6 +152,10 @@
       </div>
     </section>
 
+    <div class="mx-auto w-full max-w-6xl px-4 pb-12 sm:px-6">
+      <SupportGroupCard />
+    </div>
+
     <Dialog :open="clearTarget !== undefined" @update:open="open => { if (!open) clearTarget = undefined; }">
       <DialogContent :close-label="messages.common.close">
         <DialogHeader>
@@ -180,6 +184,7 @@ import { z } from "zod";
 import PublicNav from "@/components/storefront/PublicNav.vue";
 import OrderList from "@/components/storefront/OrderList.vue";
 import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";
+import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

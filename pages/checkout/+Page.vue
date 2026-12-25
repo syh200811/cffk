@@ -64,6 +64,9 @@
           <Button as-child><a :href="orderHref">{{ messages.checkout.viewOrder }}</a></Button>
         </CardFooter>
       </Card>
+      <div class="mt-4">
+        <SupportGroupCard />
+      </div>
     </section>
   </main>
 </template>
@@ -73,6 +76,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import PaymentQrCode from "@/components/PaymentQrCode.vue";
 import OrderProgress from "@/components/storefront/OrderProgress.vue";
+import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
 import { shouldPollOrder } from "@/lib/order-progress";
 import PublicNav from "@/components/storefront/PublicNav.vue";
 import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";

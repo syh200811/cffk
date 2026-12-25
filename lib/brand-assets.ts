@@ -6,3 +6,4 @@
 // artwork changes.
 export const LOGO_CAT_URL = "/assets/logo-cat.v1.jpg";
 export const BG_SNOW_CAT_URL = "/assets/bg-snow-cat.v1.jpg";
+export const SUPPORT_QR_URL = "/assets/support-qr.v1.jpg";
