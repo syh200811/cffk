@@ -259,7 +259,7 @@ export default {
     noAvailablePaymentChannel: "該商品沒有可用的付款管道。",
     turnstileRequired: "請先完成人機驗證。",
     contactEmail: "聯絡方式（選填）",
-    contactOptionalHint: "可填辣椒聊暱稱、手機號或電子郵件，不填也能下單",
+    contactOptionalHint: "可填辣椒聊帳號ID、手機號或電子郵件，不填也能下單",
     quantity: "購買數量",
     availableStock: "可用庫存：{count}",
     quantityFixedLimit: "固定內容商品，每單限購 1 件，多買請分開下單。",

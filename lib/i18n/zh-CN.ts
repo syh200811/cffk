@@ -238,7 +238,7 @@ const messages = {
     noAvailablePaymentChannel: "该商品没有可用的支付渠道。",
     turnstileRequired: "请先完成人机验证。",
     contactEmail: "联系方式（选填）",
-    contactOptionalHint: "可填辣椒聊昵称、手机号或邮箱，不填也能下单",
+    contactOptionalHint: "可填辣椒聊账号ID、手机号或邮箱，不填也能下单",
     quantity: "购买数量",
     availableStock: "可用库存：{count}",
     quantityFixedLimit: "固定内容商品，每单限购 1 件，多买请分开下单。",
