@@ -3,7 +3,7 @@
     <div class="absolute right-4 top-4 z-10 sm:right-6 sm:top-6"><StorefrontPreferences /></div>
     <div class="mx-auto grid min-h-[calc(100dvh-2rem)] max-w-6xl overflow-hidden rounded-lg border bg-background shadow-sm lg:min-h-[calc(100dvh-4rem)] lg:grid-cols-[minmax(0,1.15fr)_26rem]">
       <section class="relative hidden overflow-hidden border-r bg-muted/30 p-10 lg:flex lg:flex-col">
-        <a href="/" class="flex min-w-0 items-center gap-3 text-lg font-semibold" :aria-label="messages.auth.login.homeAriaLabel"><img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-md object-contain" /><span class="truncate">{{ siteName }}</span></a>
+        <a href="/" class="flex min-w-0 items-center gap-3 text-lg font-semibold" :aria-label="messages.auth.login.homeAriaLabel"><img :src="brandLogoUrl" :alt="`${siteName} Logo`" width="40" height="40" decoding="async" class="size-10 shrink-0 rounded-md object-contain" /><span class="truncate">{{ siteName }}</span></a>
         <div class="my-auto max-w-xl py-12">
           <p class="text-sm font-medium text-muted-foreground">{{ messages.auth.login.tagline }}</p>
           <h1 class="mt-4 whitespace-pre-line text-4xl font-semibold leading-tight tracking-normal">{{ messages.auth.login.headline }}</h1>
@@ -22,7 +22,7 @@
       <section class="flex min-w-0 items-center justify-center p-5 sm:p-8">
         <Card class="w-full max-w-md border bg-card shadow-sm">
           <CardHeader class="px-6 pt-6 sm:px-8 sm:pt-8">
-            <a href="/" class="mb-8 flex min-w-0 items-center gap-3 lg:hidden" :aria-label="messages.auth.login.homeAriaLabel"><img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-md object-contain" /><span class="truncate text-lg font-semibold">{{ siteName }}</span></a>
+            <a href="/" class="mb-8 flex min-w-0 items-center gap-3 lg:hidden" :aria-label="messages.auth.login.homeAriaLabel"><img :src="brandLogoUrl" :alt="`${siteName} Logo`" width="40" height="40" decoding="async" class="size-10 shrink-0 rounded-md object-contain" /><span class="truncate text-lg font-semibold">{{ siteName }}</span></a>
             <CardTitle class="text-center text-2xl tracking-normal">{{ messages.auth.login.welcomeBack }}</CardTitle>
           </CardHeader>
           <form novalidate @submit.prevent="submit">
@@ -68,7 +68,7 @@ import { authClient } from "@/lib/auth-client";
 import { classifyAuthError, type AuthErrorKind } from "@/lib/auth-error-messages";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { useTurnstile } from "@/lib/use-turnstile";
-import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
+import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 
 type Site = { name?: string | null; logo?: string | null };
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { site?: Site | null };

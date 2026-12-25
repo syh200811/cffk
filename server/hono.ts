@@ -14,6 +14,23 @@ import { createDrizzleDb } from "@/database/drizzle";
 import { siteSetting } from "@/database/drizzle/schema";
 import { env } from "./env";
 import { handleDujiaoSupplierCallback } from "./supplier/callback";
+import { LOGO_CAT_DATA_URI } from "@/lib/logo-cat";
+import { BG_SNOW_CAT_DATA_URI } from "@/lib/bg-snow-cat";
+import { LOGO_CAT_URL, BG_SNOW_CAT_URL } from "@/lib/brand-assets";
+
+// Decode each embedded brand image once per isolate and serve it as a
+// real cacheable asset instead of inlining ~145KB of base64 into HTML.
+const brandImageCache = new Map<string, Uint8Array>();
+function brandImageBytes(path: string, dataUri: string): Uint8Array {
+  let bytes = brandImageCache.get(path);
+  if (!bytes) {
+    const binary = atob(dataUri.slice(dataUri.indexOf(",") + 1));
+    bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    brandImageCache.set(path, bytes);
+  }
+  return bytes;
+}
 
 function getWaitUntil(context: Context): ((promise: Promise<unknown>) => void) | undefined {
   try {
@@ -61,6 +78,17 @@ function getApp() {
     }
   }
   app.post("/api/suppliers/dujiao-next/callback/:accountId", async (context) => handleDujiaoSupplierCallback(context.env.DB, context.req.param("accountId"), context.req.raw));
+  for (const [path, dataUri] of [[LOGO_CAT_URL, LOGO_CAT_DATA_URI], [BG_SNOW_CAT_URL, BG_SNOW_CAT_DATA_URI]] as const) {
+    app.get(path, (context) => {
+      const bytes = brandImageBytes(path, dataUri);
+      return context.body(bytes.buffer as ArrayBuffer, 200, {
+        "content-type": "image/jpeg",
+        "content-length": String(bytes.length),
+        "cache-control": "public, max-age=31536000, immutable",
+        etag: `"${path}"`,
+      });
+    });
+  }
   registerMediaRoutes(app);
   app.get("/api/security/turnstile", async (context) => {
     const config = getTurnstileConfig(env);

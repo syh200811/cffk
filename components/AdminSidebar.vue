@@ -6,7 +6,7 @@
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton size="lg" class="h-14 cursor-pointer data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-                <img :src="brandLogoUrl" alt="活着的小窝 Logo" class="aspect-square size-10 rounded-lg object-cover" />
+                <img :src="brandLogoUrl" alt="活着的小窝 Logo" width="40" height="40" decoding="async" class="aspect-square size-10 rounded-lg object-cover" />
                 <div class="grid flex-1 text-left leading-tight">
                   <span class="truncate text-sm font-semibold">活着的小窝</span>
                   <span class="truncate text-xs">系统管理后台</span>
@@ -180,7 +180,7 @@ import {
 import { authClient } from "@/lib/auth-client";
 import { adminNavigation, adminPages, isAdminNavigationItemActive, type AdminNavigationGroup, type AdminNavigationItem } from "@/lib/admin-navigation";
 import { BellIcon, ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, ClipboardListIcon, ExternalLinkIcon, InfoIcon, KeyRoundIcon, LayoutDashboardIcon, LogOutIcon, PackageIcon, SettingsIcon, UserRoundCogIcon, UsersIcon } from "@lucide/vue";
-import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
+import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 import { navigate } from "vike/client/router";
 import { computed, ref } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";

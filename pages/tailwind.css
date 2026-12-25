@@ -147,5 +147,17 @@
 
   body {
     @apply bg-background text-foreground;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Remove the tap delay / double-tap zoom wait on controls so taps
+     (admin confirm buttons especially) respond instantly. */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
   }
 }

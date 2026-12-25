@@ -1,6 +1,6 @@
 <template>
   <main class="flex h-dvh flex-col overflow-hidden bg-transparent text-white">
-    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524]/95 text-white shadow-none backdrop-blur-md"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
+    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524] text-white shadow-none"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
     <div class="mt-16 flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
         <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-3 text-[15px] sm:mb-5">
@@ -23,8 +23,8 @@
         <section class="grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
           <article>
             <div class="overflow-hidden rounded-xl border bg-gradient-to-br from-violet-100 via-muted to-muted dark:from-violet-950/40">
-              <img v-if="data.coverImage" :src="data.coverImage" :alt="productName" class="aspect-[16/10] w-full object-cover sm:aspect-[16/9] sm:max-h-96" />
-              <div v-else class="flex h-28 items-center justify-center sm:h-48"><img :src="brandLogoUrl" :alt="productName" class="size-20 rounded-2xl object-cover shadow-md ring-1 ring-black/5 sm:size-24" /></div>
+              <img v-if="data.coverImage" :src="data.coverImage" :alt="productName" decoding="async" class="aspect-[16/10] w-full object-cover sm:aspect-[16/9] sm:max-h-96" />
+              <div v-else class="flex h-28 items-center justify-center sm:h-48"><img :src="brandLogoUrl" :alt="productName" width="96" height="96" decoding="async" class="size-20 rounded-2xl object-cover shadow-md ring-1 ring-black/5 sm:size-24" /></div>
             </div>
             <div class="mt-4 sm:mt-5">
               <div class="flex flex-wrap items-center gap-2">
@@ -240,7 +240,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
-import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
+import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 import { clearLocalAddresses, getLocalAddresses, saveLocalAddress, type LocalAddress } from "@/lib/local-addresses";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";

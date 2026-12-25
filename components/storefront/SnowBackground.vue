@@ -2,8 +2,8 @@
   <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#07031f]" aria-hidden="true">
     <div
       ref="bgLayer"
-      class="snow-cat-bg absolute -inset-y-[8%] inset-x-0 will-change-transform"
-      :style="{ backgroundImage: `url(${BG_SNOW_CAT_DATA_URI})` }"
+      class="snow-cat-bg absolute -inset-y-[8%] inset-x-0"
+      :style="{ backgroundImage: `url(${BG_SNOW_CAT_URL})` }"
     />
     <div class="absolute inset-0 bg-gradient-to-b from-[#07031f]/25 via-[#12073a]/[0.08] to-[#07031f]/35" />
   </div>
@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { BG_SNOW_CAT_DATA_URI } from "@/lib/bg-snow-cat";
+import { BG_SNOW_CAT_URL } from "@/lib/brand-assets";
 
 const bgLayer = ref<HTMLElement | null>(null);
 const snowCanvas = ref<HTMLCanvasElement | null>(null);
@@ -29,10 +29,15 @@ let mouseY = 0;
 let scrollOffset = 0;
 let running = false;
 let reducedMotion = false;
+let parallaxEnabled = false;
+let lastFrame = 0;
+let sprite: HTMLCanvasElement | null = null;
+
+const FRAME_MS = 1000 / 30; // snow at 30fps: visually identical, half the GPU/CPU
 
 function applyParallax() {
   parallaxRaf = 0;
-  if (!bgLayer.value || reducedMotion) return;
+  if (!bgLayer.value || reducedMotion || !parallaxEnabled) return;
   const y = Math.min(scrollOffset * 0.08, 140);
   bgLayer.value.style.transform = `translate3d(${mouseX}px, ${-y + mouseY}px, 0) scale(1.08)`;
 }
@@ -53,16 +58,38 @@ function onMouseMove(event: MouseEvent) {
   queueParallax();
 }
 
+function flakeCount() {
+  const base = window.innerWidth < 640 ? 40 : 70;
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory !== undefined && nav.deviceMemory <= 2);
+  return lowEnd ? Math.round(base / 2) : base;
+}
+
+function makeSprite() {
+  // Pre-render one soft flake; drawImage is far cheaper than arc+fill per flake.
+  const size = 16;
+  sprite = document.createElement("canvas");
+  sprite.width = size;
+  sprite.height = size;
+  const ctx = sprite.getContext("2d");
+  if (!ctx) return;
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, "rgba(255,255,255,1)");
+  gradient.addColorStop(0.6, "rgba(255,255,255,0.85)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+}
+
 function resizeCanvas() {
   const canvas = snowCanvas.value;
   if (!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   canvas.width = Math.floor(window.innerWidth * dpr);
   canvas.height = Math.floor(window.innerHeight * dpr);
   canvas.style.width = `${window.innerWidth}px`;
   canvas.style.height = `${window.innerHeight}px`;
-  const count = window.innerWidth < 640 ? 70 : 110;
-  flakes = Array.from({ length: count }, () => ({
+  flakes = Array.from({ length: flakeCount() }, () => ({
     x: Math.random() * window.innerWidth,
     y: Math.random() * window.innerHeight,
     r: 1 + Math.random() * 2.4,
@@ -75,33 +102,34 @@ function resizeCanvas() {
 
 function drawSnow(time: number) {
   if (!running) return;
+  raf = requestAnimationFrame(drawSnow);
+  if (time - lastFrame < FRAME_MS) return;
+  const steps = Math.min((time - lastFrame) / (1000 / 60), 3); // keep fall speed frame-rate independent
+  lastFrame = time;
   const canvas = snowCanvas.value;
   const ctx = canvas?.getContext("2d");
-  if (canvas && ctx) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-    ctx.fillStyle = "#ffffff";
-    for (const flake of flakes) {
-      flake.y += flake.speed;
-      if (flake.y > window.innerHeight + 6) {
-        flake.y = -6;
-        flake.x = Math.random() * window.innerWidth;
-      }
-      const x = flake.x + Math.sin(time / 1600 + flake.phase) * flake.sway * 0.35;
-      ctx.globalAlpha = flake.alpha;
-      ctx.beginPath();
-      ctx.arc(x, flake.y, flake.r, 0, Math.PI * 2);
-      ctx.fill();
+  if (!canvas || !ctx || !sprite) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  for (const flake of flakes) {
+    flake.y += flake.speed * steps;
+    if (flake.y > window.innerHeight + 6) {
+      flake.y = -6;
+      flake.x = Math.random() * window.innerWidth;
     }
-    ctx.globalAlpha = 1;
+    const x = flake.x + Math.sin(time / 1600 + flake.phase) * flake.sway * 0.35;
+    const size = flake.r * 4;
+    ctx.globalAlpha = flake.alpha;
+    ctx.drawImage(sprite, x - size / 2, flake.y - size / 2, size, size);
   }
-  raf = requestAnimationFrame(drawSnow);
+  ctx.globalAlpha = 1;
 }
 
 function startSnow() {
   if (running || reducedMotion || document.hidden) return;
   running = true;
+  lastFrame = 0;
   raf = requestAnimationFrame(drawSnow);
 }
 
@@ -115,25 +143,37 @@ function onVisibility() {
   else startSnow();
 }
 
+let resizeTimer = 0;
+function onResize() {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(resizeCanvas, 150);
+}
+
 onMounted(() => {
   reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reducedMotion) return;
+  makeSprite();
   resizeCanvas();
   startSnow();
-  document.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  window.addEventListener("resize", resizeCanvas);
-  document.addEventListener("visibilitychange", onVisibility);
-  if (window.matchMedia("(pointer: fine)").matches) {
+  // Parallax only on desktop pointers; on phones the scroll-linked transform
+  // of a full-screen layer is the main source of scroll jank, so the
+  // background stays static there and only the snow moves.
+  parallaxEnabled = window.matchMedia("(pointer: fine)").matches && window.innerWidth >= 640;
+  if (parallaxEnabled) {
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("mousemove", onMouseMove, { passive: true });
+    applyParallax();
   }
-  applyParallax();
+  window.addEventListener("resize", onResize, { passive: true });
+  document.addEventListener("visibilitychange", onVisibility);
 });
 
 onBeforeUnmount(() => {
   stopSnow();
   cancelAnimationFrame(parallaxRaf);
+  window.clearTimeout(resizeTimer);
   document.removeEventListener("scroll", onScroll, { capture: true });
-  window.removeEventListener("resize", resizeCanvas);
+  window.removeEventListener("resize", onResize);
   document.removeEventListener("visibilitychange", onVisibility);
   window.removeEventListener("mousemove", onMouseMove);
 });
@@ -147,6 +187,12 @@ onBeforeUnmount(() => {
   background-size: auto 102%;
   background-position: center 82%;
   background-repeat: no-repeat;
+}
+@media (min-width: 640px) and (pointer: fine) {
+  .snow-cat-bg {
+    background-size: cover;
+    will-change: transform;
+  }
 }
 @media (min-width: 640px) {
   .snow-cat-bg {

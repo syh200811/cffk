@@ -1,8 +1,8 @@
 <template>
-  <footer class="border-t border-white/10 bg-[#0a0524]/80 text-white backdrop-blur-md">
+  <footer class="border-t border-white/10 bg-[#0a0524]/95 text-white">
     <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-sm text-white/70 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div class="flex items-center gap-3">
-        <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
+        <img :src="brandLogoUrl" :alt="`${siteName} Logo`" width="40" height="40" loading="lazy" decoding="async" class="size-10 shrink-0 rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
         <div class="min-w-0">
           <p class="font-medium text-white">{{ siteName }}</p>
           <p class="whitespace-pre-wrap text-[15px] leading-6">{{ footerText }}</p>
@@ -42,7 +42,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { pickLocalizedText, type LocalizedText } from "@/lib/i18n/localized-text";
-import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
+import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 
 type Site = {
   name?: string;

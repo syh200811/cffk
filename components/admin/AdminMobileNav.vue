@@ -1,5 +1,5 @@
 <template>
-  <nav class="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur md:hidden" aria-label="后台快捷导航" style="padding-bottom: env(safe-area-inset-bottom)">
+  <nav class="fixed inset-x-0 bottom-0 z-40 border-t bg-background md:hidden" aria-label="后台快捷导航" style="padding-bottom: env(safe-area-inset-bottom)">
     <div class="grid grid-cols-4">
       <a v-for="item in items" :key="item.path" :href="basePath + item.path" class="flex min-h-14 flex-col items-center justify-center gap-0.5 py-1.5 text-xs" :class="isActive(item.path) ? 'font-semibold text-primary' : 'text-muted-foreground'" :aria-current="isActive(item.path) ? 'page' : undefined">
         <component :is="item.icon" class="size-5" />

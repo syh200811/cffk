@@ -1,4 +1,5 @@
 <template>
+  <link v-if="showSnowBackground" rel="preload" as="image" :href="BG_SNOW_CAT_URL" fetchpriority="high" />
   <link rel="icon" :href="iconUrl" />
   <link rel="apple-touch-icon" :href="iconUrl" />
   <link v-if="seo.canonicalUrl" rel="canonical" :href="seo.canonicalUrl" />
@@ -20,7 +21,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
-import { LOGO_CAT_DATA_URI as defaultLogoUrl } from "@/lib/logo-cat";
+import { BG_SNOW_CAT_URL, LOGO_CAT_URL as defaultLogoUrl } from "@/lib/brand-assets";
 import { seoTextFor } from "@/lib/i18n/seo";
 import { pickLocalizedText, resolveLocale, type LocalizedNullableText, type LocalizedText } from "@/lib/i18n/localized-text";
 
@@ -32,6 +33,10 @@ const pageContext = usePageContext() as SeoPageContext;
 const isPrivatePage = computed(() => {
   const pathname = pageContext.urlPathname || "/";
   return Boolean(pageContext.routeParams?.adminPath) || pathname === "/setup" || pathname === "/order" || pathname === "/checkout" || pathname === "/payment-result" || pathname.startsWith("/_error");
+});
+const showSnowBackground = computed(() => {
+  const pathname = pageContext.urlPathname || "/";
+  return !pageContext.routeParams?.adminPath && !["/login", "/register", "/setup"].includes(pathname);
 });
 const siteUrl = computed(() => normalizeOrigin(pageContext.site?.siteUrl) || normalizeOrigin(pageContext.urlParsed?.origin));
 const iconUrl = computed(() => pageContext.site?.logoIcon || pageContext.site?.logo || defaultLogoUrl);

@@ -1,9 +1,9 @@
 <template>
   <main class="flex min-h-screen flex-col bg-transparent text-white pb-[calc(4.25rem+env(safe-area-inset-bottom))] sm:pb-0">
-    <header class="sticky top-0 z-50 border-b border-white/10 bg-[#0a0524]/95 text-white shadow-none backdrop-blur-md">
+    <header class="sticky top-0 z-50 border-b border-white/10 bg-[#0a0524] text-white shadow-none">
       <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-5">
         <a href="/" class="flex min-w-0 items-center gap-2.5" @click="onBrandClick">
-          <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-12 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-black/5 sm:size-14" />
+          <img :src="brandLogoUrl" :alt="`${site.name} Logo`" width="56" height="56" decoding="async" class="size-12 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-black/5 sm:size-14" />
           <span class="min-w-0">
             <span class="block truncate text-base font-semibold leading-tight sm:text-lg">{{ site.name }}</span>
             <span class="block max-w-[11rem] truncate text-xs leading-5 text-white/70 sm:max-w-md sm:text-[13px]">{{ localizedSubtitle || messages.storefront.heroTagline }}</span>
@@ -26,7 +26,7 @@
         </div>
       </div>
 
-      <section class="rounded-2xl border border-white/50 bg-card/[0.92] text-card-foreground backdrop-blur-md p-3 shadow-sm sm:p-5">
+      <section class="rounded-2xl border border-white/50 bg-card/[0.96] text-card-foreground p-3 shadow-sm sm:p-5">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex items-baseline gap-2">
             <h1 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.products }}</h1>
@@ -106,7 +106,7 @@
             :class="product.availableStock === 0 ? 'opacity-60 saturate-50' : ''"
           >
             <a :href="`/product/${product.slug}`" class="flex h-full min-h-[136px] flex-col p-3">
-              <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-black/5" />
+              <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" width="40" height="40" loading="lazy" decoding="async" class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-black/5" />
               <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-base font-bold text-white shadow-sm" aria-hidden="true">{{ productInitial(product) }}</span>
               <span class="mt-2 min-w-0">
                 <span class="line-clamp-2 text-sm font-semibold leading-snug tracking-normal">{{ productName(product) }}</span>
@@ -130,7 +130,7 @@
         </div>
       </section>
 
-      <section class="mt-3 rounded-2xl border border-white/50 bg-card/[0.92] text-card-foreground backdrop-blur-md p-4 shadow-sm sm:mt-4 sm:p-6">
+      <section class="mt-3 rounded-2xl border border-white/50 bg-card/[0.96] [content-visibility:auto] [contain-intrinsic-size:auto_420px] text-card-foreground p-4 shadow-sm sm:mt-4 sm:p-6">
         <h2 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.guideTitle }}</h2>
         <p class="mt-0.5 text-sm text-muted-foreground">{{ messages.storefront.guideSubtitle }}</p>
         <ol class="mt-3 grid gap-2.5 sm:grid-cols-3 sm:gap-3">
@@ -142,7 +142,7 @@
         </ol>
       </section>
 
-      <section class="mb-4 mt-3 rounded-2xl border border-white/50 bg-card/[0.92] text-card-foreground backdrop-blur-md p-4 shadow-sm sm:mb-6 sm:mt-4 sm:p-6">
+      <section class="mb-4 mt-3 rounded-2xl border border-white/50 bg-card/[0.96] [content-visibility:auto] [contain-intrinsic-size:auto_520px] text-card-foreground p-4 shadow-sm sm:mb-6 sm:mt-4 sm:p-6">
         <h2 class="text-base font-semibold tracking-normal sm:text-lg">{{ messages.storefront.faqTitle }}</h2>
         <p class="mt-0.5 text-sm text-muted-foreground">{{ messages.storefront.faqSubtitle }}</p>
         <div class="mt-2 divide-y sm:mt-3 sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0">
@@ -197,7 +197,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { CheckIcon, ChevronDownIcon, ClipboardListIcon, HomeIcon, MegaphoneIcon, PackageOpenIcon, SearchIcon, UserRoundIcon } from "@lucide/vue";
-import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
+import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import PublicNav from "@/components/storefront/PublicNav.vue";
@@ -340,6 +340,7 @@ function hasOriginalPrice(product: Product) {
 <style scoped>
 .notice-marquee-track {
   animation: notice-marquee 14s linear infinite;
+  will-change: transform;
 }
 @keyframes notice-marquee {
   from {
