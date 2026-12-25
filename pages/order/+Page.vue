@@ -8,18 +8,11 @@
     </header>
 
     <section class="mx-auto max-w-6xl px-4 pb-12 pt-24 sm:px-6 sm:pb-16 sm:pt-28">
-      <div class="mb-6">
-        <h1 class="text-2xl font-semibold">{{ messages.guestOrders.title }}</h1>
-        <p class="mt-1 text-sm text-white/70">{{ messages.guestOrders.description }}</p>
-        <p class="mt-3 max-w-2xl rounded-2xl border bg-card px-4 py-3 text-sm leading-6 text-muted-foreground shadow-sm">{{ messages.guestOrders.lookup.hint }}</p>
-      </div>
-
       <div class="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <aside ref="orderSidebar" class="flex flex-col gap-6">
           <Card>
-            <CardHeader>
-              <CardTitle class="text-base">{{ messages.guestOrders.lookup.title }}</CardTitle>
-              <CardDescription>{{ messages.guestOrders.lookup.description }}</CardDescription>
+            <CardHeader class="pb-3">
+              <CardDescription class="text-sm">{{ messages.guestOrders.lookup.description }}</CardDescription>
             </CardHeader>
             <form novalidate @submit.prevent="submitQuery">
               <CardContent>
@@ -28,13 +21,6 @@
                     <Field :data-invalid="errors.length > 0">
                       <FieldLabel for="order-number">{{ messages.guestOrders.lookup.orderNumber }}</FieldLabel>
                       <Input id="order-number" v-bind="componentField" autocomplete="off" :placeholder="messages.guestOrders.lookup.placeholder" :aria-invalid="errors.length > 0" />
-                      <FieldError v-if="errors.length" :errors="errors" />
-                    </Field>
-                  </VeeField>
-                  <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true">
-                    <Field :data-invalid="errors.length > 0">
-                      <FieldLabel for="order-email">{{ messages.guestOrders.lookup.email }}</FieldLabel>
-                      <Input id="order-email" v-bind="componentField" type="text" autocomplete="off" :aria-invalid="errors.length > 0" />
                       <FieldError v-if="errors.length" :errors="errors" />
                     </Field>
                   </VeeField>
@@ -49,40 +35,6 @@
             </form>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle class="text-base">{{ messages.guestOrders.recovery.title }}</CardTitle>
-              <CardDescription>{{ messages.guestOrders.recovery.description }}</CardDescription>
-            </CardHeader>
-            <VeeForm v-slot="{ isSubmitting: recoverySubmitting }" as="form" novalidate :validation-schema="recoverySchema" @submit="submitRecovery">
-              <CardContent>
-                <FieldGroup>
-                  <VeeField v-slot="{ componentField, errors }" name="recoveryEmail" :validate-on-input="true">
-                    <Field :data-invalid="errors.length > 0">
-                      <FieldLabel for="recovery-email">{{ messages.guestOrders.recovery.email }}</FieldLabel>
-                      <Input id="recovery-email" v-bind="componentField" type="email" autocomplete="email" :disabled="Boolean(recoveryChallengeId)" :aria-invalid="errors.length > 0" />
-                      <FieldError v-if="errors.length" :errors="errors" />
-                    </Field>
-                  </VeeField>
-                  <VeeField v-if="recoveryChallengeId" v-slot="{ componentField, errors }" name="recoveryCode" :validate-on-input="true">
-                    <Field :data-invalid="errors.length > 0">
-                      <FieldLabel for="recovery-code">{{ messages.guestOrders.recovery.code }}</FieldLabel>
-                      <Input id="recovery-code" v-bind="componentField" inputmode="numeric" autocomplete="one-time-code" maxlength="6" :aria-invalid="errors.length > 0" />
-                      <FieldError v-if="errors.length" :errors="errors" />
-                    </Field>
-                  </VeeField>
-                </FieldGroup>
-                <div v-show="!recoveryChallengeId && turnstileSiteKey" ref="turnstileElement" class="mt-4 min-h-16" />
-                <p v-if="recoveryTruncated" class="mt-4 text-xs leading-5 text-muted-foreground">{{ messages.guestOrders.recovery.truncatedNote }}</p>
-              </CardContent>
-              <CardFooter class="gap-2 pt-5">
-                <Button v-if="recoveryChallengeId" type="button" variant="outline" :disabled="recoverySubmitting" @click="resetRecovery">{{ messages.guestOrders.recovery.changeEmail }}</Button>
-                <Button type="submit" class="flex-1" :disabled="recoverySubmitting || (!recoveryChallengeId && recoveryCooldown > 0)">
-                  {{ recoverySubmitting ? messages.guestOrders.recovery.submitting : recoveryChallengeId ? messages.guestOrders.recovery.verify : recoveryCooldown > 0 ? t(messages.guestOrders.recovery.resendAfter, { seconds: recoveryCooldown }) : messages.guestOrders.recovery.sendCode }}
-                </Button>
-              </CardFooter>
-            </VeeForm>
-          </Card>
         </aside>
 
         <section class="min-w-0 lg:min-h-0" aria-live="polite" :style="rightPanelStyle">
@@ -154,7 +106,7 @@
           </Card>
 
           <Card v-else-if="searchNotFound" class="h-full w-full overflow-hidden">
-            <CardContent class="grid min-h-64 place-items-center p-8 text-center">
+            <CardContent class="grid place-items-center p-6 text-center">
               <div class="max-w-sm">
                 <SearchIcon class="mx-auto size-8 text-muted-foreground" />
                 <h2 class="mt-4 font-medium">{{ messages.guestOrders.list.searchEmptyTitle }}</h2>
@@ -172,7 +124,7 @@
             <CardContent v-if="guestGroups.length" class="min-h-0 overflow-hidden p-0 lg:flex-1">
               <OrderList :groups="guestGroups.map(group => ({ key: group.email, title: groupTitle(group.email), orders: group.orders }))" :on-select="(item, email) => openGuestOrder(email, item as LocalOrder)" :on-delete-group="requestClearGuestOrders" />
             </CardContent>
-            <CardContent v-else class="grid min-h-64 place-items-center p-8 text-center lg:flex-1">
+            <CardContent v-else class="grid place-items-center p-6 text-center lg:flex-1">
               <div class="max-w-sm">
                 <SearchIcon class="mx-auto size-8 text-muted-foreground" />
                 <h2 class="mt-4 font-medium">{{ messages.guestOrders.list.emptyTitle }}</h2>
@@ -210,7 +162,7 @@
 
 <script lang="ts" setup>
 import { toTypedSchema } from "@vee-validate/zod";
-import { Field as VeeField, Form as VeeForm, useForm } from "vee-validate";
+import { Field as VeeField, useForm } from "vee-validate";
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { ArrowLeftIcon, SearchIcon, Trash2Icon } from "@lucide/vue";
 
@@ -234,30 +186,20 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
-import { clearAllLocalOrders, deleteLocalOrdersForEmail, getLocalOrderGroups, guestOrderQueryEmail, GUEST_ORDER_GROUP_KEY, replaceLocalOrdersForEmail, type LocalOrder } from "@/lib/local-orders";
+import { clearAllLocalOrders, deleteLocalOrdersForEmail, getLocalOrderGroups, guestOrderQueryEmail, GUEST_ORDER_GROUP_KEY, type LocalOrder } from "@/lib/local-orders";
 import { displayContactValue } from "@/lib/username-account";
 import { cacheQrPayment } from "@/lib/payment-utils";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
-import { useTurnstile } from "@/lib/use-turnstile";
 import { errorCode } from "@/lib/app-error";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
 import { onCancelOrder, onQueryOrder, onResumeOrderPayment, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
-import { onSendGuestOrderRecoveryCode, onVerifyGuestOrderRecoveryCode } from "@/server/order/recovery.telefunc";
 
 
 type GuestGroup = { email: string; orders: LocalOrder[] };
-type RecoveryValues = { recoveryEmail: string; recoveryCode?: string };
 
 
 const { messages, t } = useStorefrontPreferences();
-const {
-  element: turnstileElement,
-  siteKey: turnstileSiteKey,
-  token: turnstileToken,
-  load: loadTurnstile,
-  reset: resetTurnstile,
-} = useTurnstile();
 const pageContext = usePageContext();
 const rawOrderNo = pageContext.urlParsed.search.orderNo;
 const requestedOrderNo = (typeof rawOrderNo === "string" ? rawOrderNo : "").trim();
@@ -287,22 +229,6 @@ let sidebarResizeObserver: ResizeObserver | null = null;
 
 const activeQuery = ref<{ orderNo: string; email?: string } | null>(null);
 const clearTarget = ref<string | null | undefined>(undefined);
-const recoveryChallengeId = ref("");
-const recoveryTruncated = ref(false);
-const recoveryCooldown = ref(0);
-let recoveryCooldownTimer: ReturnType<typeof setInterval> | undefined;
-
-function startRecoveryCooldown() {
-  recoveryCooldown.value = 60;
-  if (recoveryCooldownTimer) clearInterval(recoveryCooldownTimer);
-  recoveryCooldownTimer = setInterval(() => {
-    recoveryCooldown.value -= 1;
-    if (recoveryCooldown.value <= 0 && recoveryCooldownTimer) {
-      clearInterval(recoveryCooldownTimer);
-      recoveryCooldownTimer = undefined;
-    }
-  }, 1000);
-}
 
 const isFaceToFacePayment = computed(() => result.value?.paymentChannel === "face_to_face");
 const showProgress = computed(() => Boolean(result.value && result.value.status !== "CLOSED" && result.value.status !== "FAILED" && (result.value.buyerClaimedPaidAt || result.value.paymentStatus === "PAID")));
@@ -330,21 +256,12 @@ function formatOrderedAt(value: Date | string) {
 const { handleSubmit, isSubmitting: querySubmitting, setFieldValue } = useForm({
   validationSchema: computed(() => toTypedSchema(z.object({
     orderNo: z.string().trim().min(1, messages.value.guestOrders.validation.orderNumberRequired),
-    email: z.string().trim().max(320),
   }))),
-  initialValues: { orderNo: "", email: "" },
+  initialValues: { orderNo: "" },
 });
 
-const recoverySchema = computed(() => toTypedSchema(z.object({
-  recoveryEmail: z.string().trim().email(messages.value.guestOrders.validation.emailInvalid),
-  recoveryCode: recoveryChallengeId.value
-    ? z.string().trim().regex(/^\d{6}$/, messages.value.guestOrders.validation.codeInvalid)
-    : z.string().optional(),
-})));
-
 const submitQuery = handleSubmit(async values => {
-  const email = values.email.trim();
-  await queryOrder({ orderNo: values.orderNo.trim(), ...(email ? { email } : {}) });
+  await queryOrder({ orderNo: values.orderNo.trim() });
 });
 
 function updateSidebarHeight() {
@@ -368,7 +285,6 @@ onMounted(() => {
     lgMediaQuery.addEventListener("change", syncLgViewport);
   }
   loadGuestGroups();
-  void loadTurnstile().catch(() => { toast.error(messages.value.guestOrders.recovery.captchaLoadFailed); });
   nextTick(() => {
     updateSidebarHeight();
     if (orderSidebar.value && typeof ResizeObserver !== "undefined") {
@@ -381,7 +297,6 @@ onMounted(() => {
   const groupKey = findGuestEmail(requestedOrderNo);
   const email = groupKey ? guestOrderQueryEmail(groupKey) : undefined;
   setFieldValue("orderNo", requestedOrderNo);
-  if (email) setFieldValue("email", email);
   void queryOrder({ orderNo: requestedOrderNo, ...(email ? { email } : {}) });
 });
 
@@ -391,7 +306,6 @@ onUnmounted(() => {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   lgMediaQuery?.removeEventListener("change", syncLgViewport);
   sidebarResizeObserver?.disconnect();
-  if (recoveryCooldownTimer) clearInterval(recoveryCooldownTimer);
 });
 
 
@@ -412,7 +326,6 @@ function groupTitle(groupKey: string) {
 function openGuestOrder(groupKey: string, item: LocalOrder) {
   const email = guestOrderQueryEmail(groupKey);
   setFieldValue("orderNo", item.orderNo);
-  setFieldValue("email", email ?? "");
   void queryOrder({ orderNo: item.orderNo, ...(email ? { email } : {}) });
 }
 
@@ -432,64 +345,6 @@ function confirmClearGuestOrders() {
   loadGuestGroups();
   clearTarget.value = undefined;
   toast.success(target === null ? messages.value.guestOrders.clear.deletedAll : messages.value.guestOrders.clear.deletedOne);
-}
-
-async function submitRecovery(values: Record<string, unknown>, actions: { resetForm: (state?: { values?: RecoveryValues }) => void }) {
-  const email = String(values.recoveryEmail ?? "").trim().toLowerCase();
-  recoveryTruncated.value = false;
-  if (!recoveryChallengeId.value) {
-    if (recoveryCooldown.value > 0) return;
-    if (turnstileSiteKey.value && !turnstileToken.value) {
-      toast.error(messages.value.guestOrders.recovery.captchaRequired);
-      return;
-    }
-    try {
-      const response = await runTelefunc(() => onSendGuestOrderRecoveryCode({ email, turnstileToken: turnstileToken.value }), { notifyError: false });
-      resetTurnstile();
-      startRecoveryCooldown();
-      recoveryChallengeId.value = response.challengeId;
-      actions.resetForm({ values: { recoveryEmail: email, recoveryCode: "" } });
-      toast.success(messages.value.guestOrders.recovery.codeSent);
-    } catch (cause) {
-      resetTurnstile();
-      if (errorCode(cause) === "OTP_RATE_LIMITED") startRecoveryCooldown();
-      toast.error(userErrorMessage(cause, messages.value.guestOrders.recovery.sendFailed));
-    }
-    return;
-  }
-
-  try {
-    const response = await runTelefunc(() => onVerifyGuestOrderRecoveryCode({
-      challengeId: recoveryChallengeId.value,
-      email,
-      code: String(values.recoveryCode ?? "").trim(),
-    }), { notifyError: false });
-    const recoveredOrders: LocalOrder[] = response.orders.map(order => ({
-      orderNo: order.orderNo,
-      productName: order.productName,
-      ...(order.skuName ? { skuName: order.skuName } : {}),
-      amount: order.amount,
-      createdAt: new Date(order.createdAt).toISOString(),
-    }));
-    if (!replaceLocalOrdersForEmail(email, recoveredOrders)) {
-      toast.error(messages.value.guestOrders.recovery.storageFailed);
-      return;
-    }
-    loadGuestGroups();
-    recoveryTruncated.value = response.truncated;
-    recoveryChallengeId.value = "";
-    actions.resetForm({ values: { recoveryEmail: email, recoveryCode: "" } });
-    toast.success(t(messages.value.guestOrders.recovery.recovered, { count: recoveredOrders.length }));
-    if (response.truncated) toast.info(messages.value.guestOrders.recovery.truncated);
-  } catch (cause) {
-    toast.error(userErrorMessage(cause, messages.value.guestOrders.recovery.verifyFailed));
-  }
-}
-
-function resetRecovery() {
-  recoveryChallengeId.value = "";
-  recoveryTruncated.value = false;
-  resetTurnstile();
 }
 
 async function queryOrder(input: { orderNo: string; email?: string }) {

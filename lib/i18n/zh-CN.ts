@@ -427,7 +427,7 @@ const messages = {
   guestOrders: {
     title: "订单中心",
     description: "填 6 位订单码就能查，登录没登录都行；也可以用完整订单号查。",
-    lookup: { title: "查询订单", description: "填付款页上那 6 位订单码就能查，不用登录、不用填邮箱。", hint: "小提示：6 位订单码就是付款备注里填的那个码。也可以填完整订单号查。查到订单后，发货内容就在详情里。", orderNumber: "6 位订单码", placeholder: "例如 191385", email: "下单邮箱（不用填）", failed: "查询失败", loading: "查询中...", notFound: "没查到这个订单，检查一下订单码填对没有。", emailRequired: "请填下单时用的邮箱再查。" },
+    lookup: { title: "查询订单", description: "填付款页上那 6 位订单码就能查，不用登录。", hint: "小提示：6 位订单码就是付款备注里填的那个码。也可以填完整订单号查。查到订单后，发货内容就在详情里。", orderNumber: "6 位订单码", placeholder: "例如 123456", email: "下单邮箱（不用填）", failed: "查询失败", loading: "查询中...", notFound: "没查到这个订单，检查一下订单码填对没有。", emailRequired: "请填下单时用的邮箱再查。" },
     recovery: { title: "用邮箱找回订单", description: "填下单时用的邮箱，收验证码验证后，这个邮箱买过的订单会找回并显示在右边列表里。", email: "下单邮箱", code: "6 位验证码", changeEmail: "更换邮箱", sendCode: "发送验证码", resendAfter: "{seconds} 秒后可重新发送", verify: "验证并找回", submitting: "处理中...", truncatedNote: "只找回最近 50 个订单，更早的没显示。", codeSent: "如果这个邮箱有订单，验证码会发到邮箱里，请看收件箱（也看看垃圾邮件）。", sendFailed: "验证码发送失败，请稍后再试。", storageFailed: "验证通过了，但浏览器存不下找回的订单，原来的列表没动。", verifyFailed: "验证码不对或过期了，原来的列表没动。", recovered: "已找回 {count} 个订单。", truncated: "只找回最近 50 个订单，更早的没显示。", captchaRequired: "请先完成人机验证。", captchaFailed: "人机验证未通过，请刷新页面后重试。", captchaLoadFailed: "人机验证加载失败，请刷新页面后重试。" },
     validation: { orderNumberRequired: "请输入订单号。", emailInvalid: "请输入有效的下单邮箱。", codeInvalid: "请输入 6 位数字验证码。" },
     back: "返回",

@@ -41,7 +41,7 @@ async function createOrder(f: ReturnType<typeof fixture>, ownerUserId: string | 
 
 describe("order short code lookup", () => {
   test("short code shape is 6 hex chars", () => {
-    expect(isOrderShortCode("191385")).toBe(true);
+    expect(isOrderShortCode("123456")).toBe(true);
     expect(isOrderShortCode("ab12cd")).toBe(true);
     expect(isOrderShortCode("ORD123")).toBe(false);
     expect(isOrderShortCode("19138")).toBe(false);
