@@ -18,6 +18,7 @@ import { validateDiscountForItem, positiveInteger } from "@/server/discount/serv
 import { allocateCardsForPaidOrder, countAvailableCards } from "@/server/inventory/allocator";
 import { validateAddressId, validateAddressInput } from "@/server/address/validation";
 import { generateOrderNo } from "@/server/order/order-number";
+import { buyerVisibleOrderCondition } from "@/server/order/retention";
 import { isOrderShortCode, manualQrShortCode, normalizeOrderShortCode } from "@/lib/manual-qr";
 import { PaymentLogService } from "@/server/payment/log-service";
 import type { AddressSnapshot, PaymentAddressInput } from "@/server/payment/types";
@@ -644,12 +645,14 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
   // tighter than full-order-number polling to keep guessing impractical.
   // Suffix collisions across orders are vanishingly rare; if one ever
   // happens the most recent order wins.
+  // Buyer visibility window: orders older than 30 days look exactly like
+  // a wrong code (null), while the admin backend still sees everything.
   const [record] = isOrderShortCode(normalizedOrderNo)
     ? await db.select(fields).from(order)
-        .where(sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(normalizedOrderNo)}`)
+        .where(and(sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(normalizedOrderNo)}`, buyerVisibleOrderCondition()))
         .orderBy(desc(order.createdAt), desc(order.id)).limit(1)
     : await db.select(fields).from(order)
-        .where(and(eq(order.orderNo, normalizedOrderNo), orderAccessCondition(ownerUserId, email))).limit(1);
+        .where(and(eq(order.orderNo, normalizedOrderNo), orderAccessCondition(ownerUserId, email), buyerVisibleOrderCondition())).limit(1);
   if (!record) return null;
   const currency = isCurrencyCode(record.currency) ? record.currency : BASE_CURRENCY;
   const deliveries = await db.select({ contentSnapshot: orderDelivery.contentSnapshot }).from(orderDelivery).where(and(eq(orderDelivery.orderId, record.id), eq(orderDelivery.status, "SUCCESS"))).orderBy(asc(orderDelivery.id));

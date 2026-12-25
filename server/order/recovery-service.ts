@@ -9,6 +9,7 @@ import type { PushDispatchInput } from "@/server/push/types";
 import { verifyTurnstileToken } from "@/server/security/turnstile";
 import { getSiteSettings } from "@/server/site/public-settings";
 import { generateRecoveryCode, hashRecoveryCode, normalizeRecoveryEmail } from "./recovery-code";
+import { buyerVisibleOrderCondition } from "./retention";
 
 const PURPOSE = "GUEST_ORDER_RECOVERY";
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -89,6 +90,7 @@ export async function sendGuestOrderRecoveryCode(
     isNull(order.ownerUserId),
     eq(order.contactType, "EMAIL"),
     eq(order.contactEmailNormalized, emailNormalized),
+    buyerVisibleOrderCondition(),
   )).limit(1);
 
   // The challenge is created whether or not the email owns orders, so both

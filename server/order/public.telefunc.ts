@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getContext } from "telefunc";
 import { createDrizzleDb } from "@/database/drizzle";
 import { order } from "@/database/drizzle/schema";
@@ -8,6 +8,7 @@ import { PaymentFlowService } from "@/server/payment/flow-service";
 import { enforceOrderRequestRateLimit } from "@/server/order/rate-limit";
 import { isOrderShortCode } from "@/lib/manual-qr";
 import { cancelOrderByBuyer, claimOrderPaid } from "@/server/order/service";
+import { buyerVisibleOrderCondition } from "@/server/order/retention";
 import { waitForOrderChange } from "@/server/order/long-poll";
 import { telefuncAction } from "@/server/telefunc-action";
 import { requireUser, type TelefuncContext } from "@/server/telefunc-context";
@@ -45,7 +46,7 @@ async function internalOnListAccountOrders(): Promise<AccountOrderList> {
     deliveryStatus: order.deliveryStatus,
     createdAt: order.createdAt,
   }).from(order)
-    .where(eq(order.ownerUserId, user.id))
+    .where(and(eq(order.ownerUserId, user.id), buyerVisibleOrderCondition()))
     .orderBy(desc(order.createdAt), desc(order.id))
     .limit(51);
 

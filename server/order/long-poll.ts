@@ -4,6 +4,7 @@ import { order } from "@/database/drizzle/schema";
 import { orderVersion } from "@/lib/order-progress";
 import { isOrderShortCode, normalizeOrderShortCode } from "@/lib/manual-qr";
 import { getOrderForQuery, orderAccessCondition } from "@/server/order/service";
+import { buyerVisibleOrderCondition } from "@/server/order/retention";
 
 /**
  * One hang stays well inside the Workers/D1 free-tier budget: at most
@@ -68,9 +69,12 @@ async function queryOrderSnapshot(
       ) end`,
     })
     .from(order)
-    .where(isOrderShortCode(input.orderNo)
-      ? sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(input.orderNo)}`
-      : and(eq(order.orderNo, input.orderNo), orderAccessCondition(input.userId, input.email)))
+    .where(and(
+      isOrderShortCode(input.orderNo)
+        ? sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(input.orderNo)}`
+        : and(eq(order.orderNo, input.orderNo), orderAccessCondition(input.userId, input.email)),
+      buyerVisibleOrderCondition(),
+    ))
     .orderBy(desc(order.createdAt), desc(order.id))
     .limit(1);
   if (!record) return null;

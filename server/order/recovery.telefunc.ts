@@ -8,6 +8,7 @@ import { telefuncAction } from "@/server/telefunc-action";
 import { getContext } from "telefunc";
 import { hashRecoveryCode, normalizeRecoveryEmail } from "./recovery-code";
 import { sendGuestOrderRecoveryCode, type RecoveryRuntime } from "./recovery-service";
+import { buyerOrderVisibilityCutoff } from "./retention";
 
 const MAX_VERIFY_ATTEMPTS = 5;
 
@@ -92,8 +93,8 @@ async function internalOnVerifyGuestOrderRecoveryCode(input: { challengeId: stri
     ),
     database.prepare(`SELECT orderNo, productNameSnapshot AS productName, productSkuNameSnapshot AS skuName, amount, currency, createdAt
       FROM \`order\`
-      WHERE ownerUserId IS NULL AND contactType = 'EMAIL' AND contactEmailNormalized = ?
-      ORDER BY createdAt DESC LIMIT 51`).bind(emailNormalized),
+      WHERE ownerUserId IS NULL AND contactType = 'EMAIL' AND contactEmailNormalized = ? AND createdAt >= ?
+      ORDER BY createdAt DESC LIMIT 51`).bind(emailNormalized, buyerOrderVisibilityCutoff().getTime()),
   ]);
   if (consumeResult.meta.changes !== 1) appError("OTP_INVALID_OR_EXPIRED");
 
