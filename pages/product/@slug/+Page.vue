@@ -2,9 +2,9 @@
   <main class="flex h-dvh flex-col overflow-hidden bg-muted/30">
     <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
     <div class="mt-16 flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
+      <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
         <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-3 text-[15px] sm:mb-5">
-          <BreadcrumbList>
+          <BreadcrumbList class="text-foreground/70">
             <BreadcrumbItem>
               <BreadcrumbLink href="/">{{ messages.productCheckout.breadcrumbHome }}</BreadcrumbLink>
             </BreadcrumbItem>
@@ -16,15 +16,15 @@
             </template>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
-              <BreadcrumbPage class="max-w-52 truncate sm:max-w-md">{{ productName }}</BreadcrumbPage>
+              <BreadcrumbPage class="max-w-52 truncate font-semibold text-foreground sm:max-w-md">{{ productName }}</BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
         <section class="grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
           <article>
             <div class="overflow-hidden rounded-xl border bg-gradient-to-br from-violet-100 via-muted to-muted dark:from-violet-950/40">
-              <img v-if="data.coverImage" :src="data.coverImage" :alt="productName" class="aspect-[16/10] w-full object-cover sm:aspect-auto sm:max-h-96" />
-              <div v-else class="flex h-36 items-center justify-center sm:h-64"><img :src="brandLogoUrl" :alt="productName" class="size-16 rounded-2xl object-cover shadow-sm ring-1 ring-black/5 sm:size-20" /></div>
+              <img v-if="data.coverImage" :src="data.coverImage" :alt="productName" class="aspect-[16/10] w-full object-cover sm:aspect-[16/9] sm:max-h-96" />
+              <div v-else class="flex h-28 items-center justify-center sm:h-48"><img :src="brandLogoUrl" :alt="productName" class="size-20 rounded-2xl object-cover shadow-md ring-1 ring-black/5 sm:size-24" /></div>
             </div>
             <div class="mt-4 sm:mt-5">
               <div class="flex flex-wrap items-center gap-2">
@@ -75,10 +75,11 @@
                     <span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span>
                     <div class="flex items-stretch gap-2">
                       <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity <= selectedSku.minBuy" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(-1)"><MinusIcon /></Button>
-                      <Input v-model.number="quantity" type="number" inputmode="numeric" :min="selectedSku.minBuy" :max="purchaseLimit" required class="h-11 min-w-0 flex-1 text-center" />
+                      <Input v-model.number="quantity" type="number" inputmode="numeric" :min="selectedSku.minBuy" :max="purchaseLimit" :readonly="selectedSku.deliveryType === 'FIXED_CARD'" required class="h-11 min-w-0 flex-1 text-center" />
                       <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity >= purchaseLimit" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(1)"><PlusIcon /></Button>
                     </div>
-                    <span v-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
+                    <span v-if="quantityLimitNote" class="text-[13px] font-normal leading-5 text-muted-foreground">{{ quantityLimitNote }}</span>
+                    <span v-else-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
                   </div>
                   <div v-if="selectedSku.wholesaleTiers.length" class="grid gap-2 rounded-md border bg-muted/30 p-3 text-xs">
                     <p class="font-medium text-foreground">{{ messages.productCheckout.wholesalePricing }}</p>
@@ -151,23 +152,23 @@
                     </label>
                   </div>
                   <div v-if="checkoutTurnstileEnabled && turnstileSiteKey" ref="turnstileElement" class="min-h-16" />
-                </CardContent><CardFooter class="flex-col items-stretch gap-3 px-4 sm:px-6"><Button type="submit" class="h-11 text-[15px]" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-[13px] leading-5 text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
+                </CardContent><CardFooter class="flex-col items-stretch gap-3 px-4 sm:px-6"><Button id="buy-submit" type="submit" class="h-11 text-[15px]" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-[13px] leading-5 text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
               </form>
             </Card>
           </aside>
         </section>
       </div>
 
-      <StorefrontFooter />
+      <StorefrontFooter class="pb-[calc(5rem_+_env(safe-area-inset-bottom))] lg:pb-0" />
     </div>
 
-    <div class="fixed inset-x-0 bottom-0 z-40 border-t bg-background px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] lg:hidden" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))">
+    <div class="fixed inset-x-0 bottom-0 z-40 border-t bg-background px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] transition-[transform,opacity] duration-300 lg:hidden" :class="submitVisible ? 'pointer-events-none translate-y-full opacity-0' : 'translate-y-0 opacity-100'" :aria-hidden="submitVisible" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))">
       <div class="mx-auto flex max-w-6xl items-center gap-3">
         <div class="min-w-0 shrink-0">
           <p class="text-[13px] leading-4 text-muted-foreground">{{ messages.productCheckout.currentPrice }}</p>
           <p class="truncate text-lg font-semibold leading-6 text-orange-600 tabular-nums">{{ activeUnitPriceText }}<CurrencyHint /></p>
         </div>
-        <Button type="button" class="h-11 flex-1 text-[15px]" :disabled="isOutOfStock || !methods.length" @click="scrollToBuyForm">{{ isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button>
+        <Button type="button" class="h-11 flex-1 text-[15px]" :disabled="isOutOfStock || !methods.length" :tabindex="submitVisible ? -1 : 0" @click="scrollToBuyForm">{{ isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button>
       </div>
     </div>
 
@@ -217,7 +218,7 @@
   </main>
 </template>
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { toTypedSchema } from "@vee-validate/zod";
 import { Field as VeeField, useForm } from "vee-validate";
 import { z } from "zod";
@@ -360,6 +361,11 @@ const isStockLimited = computed(() => selectedSku.value.availableStock !== null)
 const availableStock = computed(() => selectedSku.value.availableStock ?? 0);
 const purchaseLimit = computed(() => isStockLimited.value ? Math.max(selectedSku.value.minBuy, Math.min(selectedSku.value.maxBuy, availableStock.value)) : selectedSku.value.maxBuy);
 const isOutOfStock = computed(() => isStockLimited.value && availableStock.value < selectedSku.value.minBuy);
+const quantityLimitNote = computed(() => {
+  if (selectedSku.value.deliveryType === "FIXED_CARD") return messages.value.productCheckout.quantityFixedLimit;
+  if (purchaseLimit.value <= selectedSku.value.minBuy) return t(messages.value.productCheckout.quantityLimit, { count: purchaseLimit.value });
+  return null;
+});
 watch([discountCode, quantity], () => { discountPreview.value = null; });
 watch(isWholesaleApplied, (applied) => { if (applied) discountPreview.value = null; });
 function selectWholesaleTier(minQuantity: number) {
@@ -383,7 +389,23 @@ function onAddressSelectionChange(value: unknown) { if (value === "clear-local-a
 function confirmClearSavedAddresses() { if (!clearLocalAddresses()) { toast.error(messages.value.productCheckout.clearAddressesFailed); return; } addresses.value = []; selectedAddress.value = "new"; clearAddressesDialogOpen.value = false; toast.success(messages.value.productCheckout.addressesCleared); }
 async function loadAddresses() { if (selectedSku.value.deliveryType !== "EXPRESS") return; addressesLoading.value = true; try { addresses.value = user ? await runTelefunc(() => onListAddresses(), { notifyError: false }) : getLocalAddresses(); const preferred = addresses.value.find((item) => item.isDefault) ?? addresses.value[0]; selectedAddress.value = preferred ? String(preferred.id) : "new"; } catch (cause) { toast.error(userErrorMessage(cause, messages.value.productCheckout.addressLoadFailed)); selectedAddress.value = "new"; } finally { addressesLoading.value = false; } }
 function addressSummary(address: SavedAddress) { return `${address.province}${address.city}${address.district}${address.addressLine}`; }
-onMounted(() => { openPopupNoticeIfPresent(); void loadAddresses(); void loadTurnstile().catch(() => undefined); });
+const submitVisible = ref(false);
+let submitObserver: IntersectionObserver | null = null;
+onMounted(() => {
+  openPopupNoticeIfPresent();
+  void loadAddresses();
+  void loadTurnstile().catch(() => undefined);
+  const submitButton = document.getElementById("buy-submit");
+  if (submitButton && "IntersectionObserver" in window) {
+    // 底部留出吸底条高度：表单提交按钮真正露在吸底条上方时才隐藏吸底条，避免同屏重复
+    submitObserver = new IntersectionObserver(
+      (entries) => { submitVisible.value = entries.some((entry) => entry.isIntersecting); },
+      { rootMargin: "0px 0px -88px 0px", threshold: 0.6 },
+    );
+    submitObserver.observe(submitButton);
+  }
+});
+onUnmounted(() => { submitObserver?.disconnect(); submitObserver = null; });
 watch(() => data.id, () => { openPopupNoticeIfPresent(); });
 function channelLabel(channel: string) { return ({ web: messages.value.productCheckout.paymentChannels.web, wap: messages.value.productCheckout.paymentChannels.wap, face_to_face: messages.value.productCheckout.paymentChannels.faceToFace, alipay: messages.value.productCheckout.paymentChannels.alipay, wxpay: messages.value.productCheckout.paymentChannels.wxpay, qqpay: messages.value.productCheckout.paymentChannels.qqpay } as Record<string, string>)[channel] ?? channel; }
 </script>

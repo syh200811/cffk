@@ -215,6 +215,8 @@ export default {
     contactEmail: "聯絡信箱",
     quantity: "購買數量",
     availableStock: "可用庫存：{count}",
+    quantityFixedLimit: "固定內容商品，每單限購 1 件，多買請分開下單。",
+    quantityLimit: "每單限購 {count} 件。",
     shippingAddress: "收貨地址",
     selectSavedAddress: "選擇已儲存地址",
     selectShippingAddress: "選擇收貨地址",

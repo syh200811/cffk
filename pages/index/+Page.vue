@@ -22,13 +22,16 @@
         </div>
       </div>
       <div class="mx-auto grid max-w-6xl gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center sm:gap-5 sm:px-5 sm:py-6">
-        <div v-if="localizedNotice" class="flex min-w-0 items-center gap-3 text-sm leading-6 text-muted-foreground">
-          <div class="flex shrink-0 items-center gap-1.5">
-            <InfoIcon class="size-4 shrink-0 text-foreground" />
-            <button type="button" class="flex min-h-10 cursor-pointer items-center text-[13px] font-medium text-foreground underline underline-offset-4 hover:opacity-80" @click="noticeDetailOpen = true">{{ messages.storefront.noticeViewFull }}</button>
+        <div v-if="localizedNotice" class="flex min-w-0 flex-wrap items-center gap-x-3 text-sm leading-6 text-muted-foreground">
+          <p class="order-1 m-0 flex w-full min-w-0 items-start gap-2 text-[15px] leading-6 sm:hidden">
+            <InfoIcon class="mt-1 size-4 shrink-0 text-foreground" />
+            <span class="min-w-0 flex-1">{{ localizedNotice }}</span>
+          </p>
+          <div class="order-2 flex shrink-0 items-center gap-1.5 sm:order-1">
+            <InfoIcon class="hidden size-4 shrink-0 text-foreground sm:block" />
+            <button type="button" class="-ml-1 flex min-h-10 cursor-pointer items-center px-1 text-[13px] font-medium text-foreground underline underline-offset-4 hover:opacity-80 sm:ml-0 sm:px-0" @click="noticeDetailOpen = true">{{ messages.storefront.noticeViewFull }}</button>
           </div>
-          <p class="m-0 min-w-0 flex-1 text-[15px] leading-6 sm:hidden">{{ localizedNotice }}</p>
-          <div class="hidden min-w-0 max-w-[28.8rem] overflow-hidden whitespace-nowrap sm:block">
+          <div class="order-3 hidden min-w-0 max-w-[28.8rem] overflow-hidden whitespace-nowrap sm:order-2 sm:block">
             <p v-if="!shouldMarqueeNotice" class="m-0 truncate" :title="localizedNotice">{{ localizedNotice }}</p>
             <template v-else>
               <p class="sr-only">{{ localizedNotice }}</p>
@@ -81,8 +84,8 @@
         </div>
       </div>
 
-      <div v-if="visibleProducts.length" class="mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-4">
-        <article v-for="product in visibleProducts" :key="product.id" class="group overflow-hidden rounded-2xl border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-xl">
+      <div v-if="visibleProducts.length" class="mt-5 grid gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-4" :class="visibleProducts.length === 1 ? 'grid-cols-1 justify-items-center' : 'grid-cols-2'">
+        <article v-for="product in visibleProducts" :key="product.id" class="group overflow-hidden rounded-2xl border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-xl" :class="visibleProducts.length === 1 ? 'w-full max-w-sm lg:max-w-none' : ''">
           <a :href="`/product/${product.slug}`" class="block">
             <div class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br from-violet-100 via-muted to-muted dark:from-violet-950/40">
               <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" class="size-full object-cover transition-transform duration-300 group-hover:scale-105" />

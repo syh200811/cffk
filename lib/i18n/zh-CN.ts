@@ -194,6 +194,8 @@ const messages = {
     contactEmail: "联系邮箱",
     quantity: "购买数量",
     availableStock: "可用库存：{count}",
+    quantityFixedLimit: "固定内容商品，每单限购 1 件，多买请分开下单。",
+    quantityLimit: "每单限购 {count} 件。",
     shippingAddress: "收货地址",
     selectSavedAddress: "选择已保存地址",
     selectShippingAddress: "选择收货地址",
