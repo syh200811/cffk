@@ -382,7 +382,9 @@ async function internalOnSaveProduct(input: {
     if (sku.deliveryType === "SUPPLIER") appError("SUPPLIER_FULFILLMENT_INVALID");
     const physicalStock = sku.deliveryType === "MANUAL" || sku.deliveryType === "EXPRESS"
       ? (sku.physicalStock === null ? appError("PHYSICAL_STOCK_REQUIRED") : nonNegativeInteger(sku.physicalStock, "PHYSICAL_STOCK_INVALID"))
-      : null;
+      : sku.deliveryType === "FIXED_CARD"
+        ? (sku.physicalStock === null ? null : nonNegativeInteger(sku.physicalStock, "PHYSICAL_STOCK_INVALID"))
+        : null;
     const fixedDeliveryContent = optionalText(sku.fixedDeliveryContent, 10_000, "FIXED_DELIVERY_CONTENT_INVALID");
     if (sku.deliveryType === "FIXED_CARD" && sku.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
     if (sku.status !== "ACTIVE" && sku.status !== "INACTIVE") appError("PRODUCT_SKU_STATUS_INVALID");
@@ -605,7 +607,11 @@ async function internalOnSaveProductSku(input: { id?: number; productId: number;
   const minBuy = input.deliveryType === "FIXED_CARD" ? 1 : nonNegativeInteger(input.minBuy, "PRODUCT_BUY_RANGE_INVALID");
   const maxBuy = input.deliveryType === "FIXED_CARD" ? 1 : nonNegativeInteger(input.maxBuy, "PRODUCT_BUY_RANGE_INVALID");
   if (minBuy < 1 || maxBuy < minBuy) appError("PRODUCT_BUY_RANGE_INVALID");
-  const physicalStock = input.deliveryType === "MANUAL" || input.deliveryType === "EXPRESS" ? (input.physicalStock === null ? appError("PHYSICAL_STOCK_REQUIRED") : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID")) : null;
+  const physicalStock = input.deliveryType === "MANUAL" || input.deliveryType === "EXPRESS"
+    ? (input.physicalStock === null ? appError("PHYSICAL_STOCK_REQUIRED") : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID"))
+    : input.deliveryType === "FIXED_CARD"
+      ? (input.physicalStock === null ? null : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID"))
+      : null;
   const fixedDeliveryContent = optionalText(input.fixedDeliveryContent, 10_000, "FIXED_DELIVERY_CONTENT_INVALID");
   if (input.deliveryType === "FIXED_CARD" && input.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
   const values = { name, price, originalPrice, costPrice, wholesalePricingJson, status: input.status, fulfillmentSource: "LOCAL" as const, deliveryType: input.deliveryType, fixedDeliveryContent: input.deliveryType === "FIXED_CARD" ? fixedDeliveryContent : null, physicalStock, minBuy, maxBuy, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), translationsJson: serializeContentTranslations(normalizeSkuTranslations(input.translations), SKU_TRANSLATION_FIELDS), updatedAt: new Date() };

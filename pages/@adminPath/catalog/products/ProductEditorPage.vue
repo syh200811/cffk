@@ -102,8 +102,8 @@
                           <InputGroupInput :model-value="sku.physicalStock ?? 0" class="h-full tabular-nums" type="number" min="0" aria-label="库存数量" @update:model-value="sku.physicalStock = Number($event)" />
                           <InputGroupAddon align="inline-end"><InputGroupText>件</InputGroupText></InputGroupAddon>
                         </InputGroup>
-                        <template v-else-if="deliveryType === 'FIXED_CARD'">
-                          <InputGroup v-if="!isMultilineContent(sku.fixedDeliveryContent)" class="h-8 w-36">
+                        <div v-else-if="deliveryType === 'FIXED_CARD'" class="flex items-center gap-1.5">
+                          <InputGroup v-if="!isMultilineContent(sku.fixedDeliveryContent)" class="h-8 w-36 shrink-0">
                             <InputGroupInput v-model="sku.fixedDeliveryContent" class="h-full" placeholder="固定发货内容" aria-label="固定发货内容" />
                             <InputGroupAddon align="inline-end">
                               <Popover>
@@ -135,7 +135,11 @@
                               </div>
                             </PopoverContent>
                           </Popover>
-                        </template>
+                          <InputGroup class="h-8 w-28 shrink-0">
+                            <InputGroupInput :model-value="sku.physicalStock ?? ''" class="h-full tabular-nums" type="number" min="0" placeholder="不限量" aria-label="库存数量（留空不限量）" @update:model-value="sku.physicalStock = $event === '' || $event === null || $event === undefined ? null : Number($event)" />
+                            <InputGroupAddon align="inline-end"><InputGroupText>件</InputGroupText></InputGroupAddon>
+                          </InputGroup>
+                        </div>
                         <Badge v-else variant="outline" class="font-normal text-muted-foreground">卡密库存</Badge>
                       </TableCell>
                       <TableCell class="px-2.5 py-2.5">
@@ -507,7 +511,7 @@ function applySkuPricing(payload: { originalPrice: string; costPrice: string; wh
   activePricingSku.value.wholesaleTiers = payload.wholesaleTiers;
 }
 // 手动/快递发货的库存输入框显示的是 `physicalStock ?? 0`，提交时保持与展示值一致，避免服务器端把空值判为未填写。
-function toPhysicalStock(value: number | null, type: ProductDeliveryType) { return type === "MANUAL" || type === "EXPRESS" ? (value ?? 0) : value; }
+function toPhysicalStock(value: number | null, type: ProductDeliveryType) { return type === "MANUAL" || type === "EXPRESS" ? (value ?? 0) : type === "FIXED_CARD" ? value : null; }
 function hasConfiguredSku() {
   return skuDrafts.value.some((sku) => Boolean(sku.id) || !/^新规格\d*$/.test(sku.name.trim()) || sku.price !== "0.01" || sku.originalPrice !== "" || sku.costPrice !== "" || sku.wholesaleTiers.length > 0 || sku.fixedDeliveryContent.trim() !== "" || (sku.physicalStock !== null && sku.physicalStock !== 0) || sku.minBuy !== 1 || sku.maxBuy !== 1 || Boolean(sku.translations["zh-TW"].name.trim()) || Boolean(sku.translations["en-US"].name.trim()));
 }

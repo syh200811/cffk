@@ -79,7 +79,7 @@
                       <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity >= purchaseLimit" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(1)"><PlusIcon /></Button>
                     </div>
                     <span v-if="quantityLimitNote" class="text-[13px] font-normal leading-5 text-muted-foreground">{{ quantityLimitNote }}</span>
-                    <span v-else-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
+                    <span v-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
                   </div>
                   <div v-if="selectedSku.wholesaleTiers.length" class="grid gap-2 rounded-md border bg-muted/30 p-3 text-xs">
                     <p class="font-medium text-foreground">{{ messages.productCheckout.wholesalePricing }}</p>

@@ -146,7 +146,7 @@ export class PaymentFlowService {
       if (record.productSkuId === null) appError("PRODUCT_SKU_NOT_AVAILABLE");
       const [stock] = await db.select({ available: count() }).from(card).where(and(eq(card.productSkuId, record.productSkuId), eq(card.status, "UNUSED")));
       if ((stock?.available ?? 0) < record.quantity) appError("PRODUCT_STOCK_NOT_ENOUGH");
-    } else if ((record.deliveryType === "MANUAL" || record.deliveryType === "EXPRESS") && !record.physicalStockReserved) {
+    } else if ((record.deliveryType === "MANUAL" || record.deliveryType === "EXPRESS" || record.deliveryType === "FIXED_CARD") && !record.physicalStockReserved) {
       if (record.productSkuId === null) appError("PRODUCT_SKU_NOT_AVAILABLE");
       const [sku] = await db.select({ physicalStock: productSku.physicalStock }).from(productSku).where(eq(productSku.id, record.productSkuId)).limit(1);
       if (sku?.physicalStock !== null && (sku?.physicalStock ?? 0) < record.quantity) appError("PRODUCT_STOCK_NOT_ENOUGH");

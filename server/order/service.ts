@@ -160,7 +160,7 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
     discountAmount = validated.discountAmount;
   }
 
-  const reservePhysical = !isSupplier && (sku.deliveryType === "MANUAL" || sku.deliveryType === "EXPRESS") && sku.physicalStock !== null;
+  const reservePhysical = !isSupplier && (sku.deliveryType === "MANUAL" || sku.deliveryType === "EXPRESS" || sku.deliveryType === "FIXED_CARD") && sku.physicalStock !== null;
   const now = Date.now();
 
   // Prices are stored in CNY; customers are charged in the store's current

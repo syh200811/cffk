@@ -98,22 +98,20 @@
           </template>
         </div>
 
-        <div v-if="visibleProducts.length" class="mt-3 grid gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" :class="visibleProducts.length === 1 ? 'grid-cols-1' : 'grid-cols-2'">
+        <div v-if="visibleProducts.length" class="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           <article
             v-for="product in visibleProducts"
             :key="product.id"
             class="group overflow-hidden rounded-xl border bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition duration-200 hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md dark:hover:border-violet-800"
-            :class="[visibleProducts.length === 1 ? 'w-full max-w-md' : '', product.availableStock === 0 ? 'opacity-60 saturate-50' : '']"
+            :class="product.availableStock === 0 ? 'opacity-60 saturate-50' : ''"
           >
-            <a :href="`/product/${product.slug}`" class="flex h-full min-h-[104px] flex-col p-3">
-              <div class="flex min-w-0 items-start gap-2.5">
-                <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-black/5" />
-                <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-base font-bold text-white shadow-sm" aria-hidden="true">{{ productInitial(product) }}</span>
-                <span class="min-w-0 flex-1">
-                  <span class="line-clamp-2 text-sm font-semibold leading-snug tracking-normal">{{ productName(product) }}</span>
-                  <span v-if="productMeta(product)" class="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">{{ productMeta(product) }}</span>
-                </span>
-              </div>
+            <a :href="`/product/${product.slug}`" class="flex h-full min-h-[136px] flex-col p-3">
+              <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" class="size-10 shrink-0 rounded-lg object-cover ring-1 ring-black/5" />
+              <span v-else class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-base font-bold text-white shadow-sm" aria-hidden="true">{{ productInitial(product) }}</span>
+              <span class="mt-2 min-w-0">
+                <span class="line-clamp-2 text-sm font-semibold leading-snug tracking-normal">{{ productName(product) }}</span>
+                <span v-if="productMeta(product)" class="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">{{ productMeta(product) }}</span>
+              </span>
               <div class="mt-auto flex items-end justify-between gap-2 pt-2.5">
                 <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 tabular-nums">
                   <span class="text-lg font-bold leading-none text-violet-700 dark:text-violet-300">{{ product.price }}<CurrencyHint /></span>
@@ -327,7 +325,7 @@ function stockLabel(product: Product) {
   if (product.availableStock === 0) return messages.value.storefront.outOfStock;
   return product.availableStock <= STOCK_LOW_THRESHOLD
     ? t(messages.value.storefront.stockLow, { count: product.availableStock })
-    : messages.value.storefront.stockAvailable;
+    : t(messages.value.storefront.stockCount, { count: product.availableStock });
 }
 function stockCapsuleClass(product: Product) {
   if (product.availableStock === 0) return "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-300";
