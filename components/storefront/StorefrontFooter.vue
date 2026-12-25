@@ -1,5 +1,5 @@
 <template>
-  <footer class="border-t border-white/10 bg-[#0a0524]/60 text-white backdrop-blur-md">
+  <footer class="border-t border-white/10 bg-[#0a0524]/80 text-white backdrop-blur-md">
     <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-sm text-white/70 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div class="flex items-center gap-3">
         <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />

@@ -1,6 +1,6 @@
 <template>
   <main class="flex h-dvh flex-col overflow-hidden bg-transparent text-white">
-    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524]/75 text-white shadow-none backdrop-blur-md"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
+    <header class="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#0a0524]/95 text-white shadow-none backdrop-blur-md"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
     <div class="mt-16 flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-8 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
         <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-3 text-[15px] sm:mb-5">

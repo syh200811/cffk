@@ -2,12 +2,14 @@
   <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#07031f]" aria-hidden="true">
     <div
       ref="bgLayer"
-      class="absolute -inset-y-[12%] inset-x-0 will-change-transform"
-      :style="{ backgroundImage: `url(${BG_SNOW_CAT_DATA_URI})`, backgroundSize: 'cover', backgroundPosition: 'center 78%' }"
+      class="snow-cat-bg absolute -inset-y-[8%] inset-x-0 will-change-transform"
+      :style="{ backgroundImage: `url(${BG_SNOW_CAT_DATA_URI})` }"
     />
-    <div class="absolute inset-0 bg-gradient-to-b from-[#07031f]/55 via-[#12073a]/35 to-[#07031f]/70" />
+    <div class="absolute inset-0 bg-gradient-to-b from-[#07031f]/25 via-[#12073a]/[0.08] to-[#07031f]/35" />
   </div>
-  <canvas ref="snowCanvas" class="pointer-events-none fixed inset-0 z-40" aria-hidden="true" />
+  <!-- Snow sits above the background image but below page content (z-10 in +Layout),
+       so flakes only show in the gaps around cards, never over body text. -->
+  <canvas ref="snowCanvas" class="pointer-events-none fixed inset-0 z-[1]" aria-hidden="true" />
 </template>
 
 <script setup lang="ts">
@@ -59,7 +61,7 @@ function resizeCanvas() {
   canvas.height = Math.floor(window.innerHeight * dpr);
   canvas.style.width = `${window.innerWidth}px`;
   canvas.style.height = `${window.innerHeight}px`;
-  const count = window.innerWidth < 640 ? 45 : 80;
+  const count = window.innerWidth < 640 ? 70 : 110;
   flakes = Array.from({ length: count }, () => ({
     x: Math.random() * window.innerWidth,
     y: Math.random() * window.innerHeight,
@@ -136,3 +138,19 @@ onBeforeUnmount(() => {
   window.removeEventListener("mousemove", onMouseMove);
 });
 </script>
+
+<style scoped>
+/* Portrait artwork (720x1520): on phones size by height so the cat and
+   Christmas tree are not cropped away by cover; anchor low (82%) so they
+   sit in the lower half / gaps of the first screen. Desktop uses cover. */
+.snow-cat-bg {
+  background-size: auto 102%;
+  background-position: center 82%;
+  background-repeat: no-repeat;
+}
+@media (min-width: 640px) {
+  .snow-cat-bg {
+    background-size: cover;
+  }
+}
+</style>
