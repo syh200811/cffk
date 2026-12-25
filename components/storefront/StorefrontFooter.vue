@@ -1,13 +1,18 @@
 <template>
-  <footer>
-    <div class="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+  <footer class="border-t bg-background">
+    <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div class="flex items-center gap-3">
         <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-10 shrink-0 rounded-2xl object-cover shadow-sm ring-1 ring-black/5" />
         <div class="min-w-0">
           <p class="font-medium text-foreground">{{ siteName }}</p>
-          <p class="whitespace-pre-wrap">{{ footerText }}</p>
+          <p class="whitespace-pre-wrap text-[15px] leading-6">{{ footerText }}</p>
         </div>
       </div>
+      <nav class="flex flex-wrap items-center gap-x-1 gap-y-1" :aria-label="messages.nav.main">
+        <a href="/" class="flex min-h-10 items-center rounded-md px-2.5 font-medium text-foreground/80 hover:text-foreground hover:underline">{{ messages.nav.home }}</a>
+        <a href="/order" class="flex min-h-10 items-center rounded-md px-2.5 font-medium text-foreground/80 hover:text-foreground hover:underline">{{ messages.nav.orderLookup }}</a>
+        <a href="/login" class="flex min-h-10 items-center rounded-md px-2.5 font-medium text-foreground/80 hover:text-foreground hover:underline">{{ messages.nav.signIn }}</a>
+      </nav>
       <DropdownMenu v-if="supportContacts.length > 1">
         <DropdownMenuTrigger as-child>
           <Button type="button" variant="outline" size="sm">

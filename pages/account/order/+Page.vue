@@ -1,6 +1,6 @@
 <template>
   <main class="min-h-screen bg-muted/30">
-    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background/95 backdrop-blur">
+    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]">
       <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <StorefrontBrand />
         <PublicNav />

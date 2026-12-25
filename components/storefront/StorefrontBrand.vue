@@ -1,7 +1,7 @@
 <template>
   <a href="/" class="flex min-w-0 items-center gap-2 font-semibold" :aria-label="messages.nav.home">
     <img :src="brandLogoUrl" :alt="`${siteName} Logo`" class="size-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
-    <span class="truncate">{{ siteName }}</span>
+    <span class="whitespace-nowrap text-[15px] sm:text-base">{{ siteName }}</span>
   </a>
 </template>
 

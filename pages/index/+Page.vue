@@ -1,10 +1,10 @@
 <template>
   <main class="flex min-h-screen flex-col bg-gradient-to-b from-violet-50/70 via-muted/30 to-muted/30 dark:from-violet-950/20">
-    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background/95 backdrop-blur">
-      <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-4 px-5">
+    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]">
+      <div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-5">
         <a href="/" class="flex min-w-0 items-center gap-2 font-semibold" @click="onBrandClick">
           <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
-          <span class="truncate">{{ site.name }}</span>
+          <span class="whitespace-nowrap text-[15px] sm:text-base">{{ site.name }}</span>
         </a>
         <div class="flex shrink-0 items-center gap-2">
           <PublicNav />
@@ -12,22 +12,23 @@
       </div>
     </header>
 
-    <section class="border-b bg-background/80 pt-16 backdrop-blur">
-      <div class="mx-auto flex max-w-6xl items-center gap-4 px-5 pt-8 sm:gap-5">
-        <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-16 shrink-0 rounded-3xl object-cover shadow-md ring-1 ring-black/5 sm:size-20" />
+    <section class="border-b bg-background/60 pt-16">
+      <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-5 sm:gap-5 sm:px-5 sm:pt-8">
+        <img :src="brandLogoUrl" :alt="`${site.name} Logo`" class="size-12 shrink-0 rounded-2xl object-cover shadow-md ring-1 ring-black/5 sm:size-20 sm:rounded-3xl" />
         <div class="min-w-0">
-          <h1 class="truncate text-2xl font-semibold tracking-normal sm:text-3xl">{{ site.name }}</h1>
-          <p class="mt-1 text-sm leading-6 text-muted-foreground">{{ localizedSubtitle || messages.storefront.heroTagline }}</p>
-          <p v-if="localizedSubtitle" class="text-sm leading-6 text-muted-foreground">{{ messages.storefront.heroTagline }}</p>
+          <h1 class="whitespace-nowrap text-xl font-semibold leading-tight tracking-normal sm:text-3xl">{{ site.name }}</h1>
+          <p class="mt-0.5 text-[15px] leading-6 text-muted-foreground sm:mt-1">{{ localizedSubtitle || messages.storefront.heroTagline }}</p>
+          <p v-if="localizedSubtitle" class="hidden text-[15px] leading-6 text-muted-foreground sm:block">{{ messages.storefront.heroTagline }}</p>
         </div>
       </div>
-      <div class="mx-auto grid max-w-6xl gap-5 px-5 py-6 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center">
+      <div class="mx-auto grid max-w-6xl gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_22rem] sm:items-center sm:gap-5 sm:px-5 sm:py-6">
         <div v-if="localizedNotice" class="flex min-w-0 items-center gap-3 text-sm leading-6 text-muted-foreground">
           <div class="flex shrink-0 items-center gap-1.5">
             <InfoIcon class="size-4 shrink-0 text-foreground" />
-            <button type="button" class="cursor-pointer text-xs font-medium text-foreground underline underline-offset-4 hover:opacity-80" @click="noticeDetailOpen = true">{{ messages.storefront.noticeViewFull }}</button>
+            <button type="button" class="flex min-h-10 cursor-pointer items-center text-[13px] font-medium text-foreground underline underline-offset-4 hover:opacity-80" @click="noticeDetailOpen = true">{{ messages.storefront.noticeViewFull }}</button>
           </div>
-          <div class="min-w-0 max-w-[28.8rem] overflow-hidden whitespace-nowrap">
+          <p class="m-0 min-w-0 flex-1 text-[15px] leading-6 sm:hidden">{{ localizedNotice }}</p>
+          <div class="hidden min-w-0 max-w-[28.8rem] overflow-hidden whitespace-nowrap sm:block">
             <p v-if="!shouldMarqueeNotice" class="m-0 truncate" :title="localizedNotice">{{ localizedNotice }}</p>
             <template v-else>
               <p class="sr-only">{{ localizedNotice }}</p>
@@ -41,23 +42,23 @@
         <p v-else class="text-sm text-muted-foreground">{{ localizedSubtitle || messages.storefront.fallbackSubtitle }}</p>
         <div class="relative">
           <SearchIcon class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input v-model="query" class="pl-9" :placeholder="messages.storefront.searchProducts" :aria-label="messages.storefront.searchProducts" />
+          <Input v-model="query" class="h-11 pl-9 text-base md:text-sm" :placeholder="messages.storefront.searchProducts" :aria-label="messages.storefront.searchProducts" />
         </div>
       </div>
     </section>
 
-    <section class="mx-auto w-full max-w-6xl flex-1 px-5 py-10 sm:py-12">
+    <section class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-5 sm:py-12">
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 class="text-xl font-semibold tracking-normal">{{ messages.storefront.products }}</h2>
-          <p class="mt-1 text-sm text-muted-foreground">{{ query ? t(messages.storefront.relatedProducts, { count: visibleProducts.length }) : messages.storefront.fallbackSubtitle }}</p>
+          <p class="mt-1 text-[15px] text-muted-foreground">{{ query ? t(messages.storefront.relatedProducts, { count: visibleProducts.length }) : messages.storefront.fallbackSubtitle }}</p>
         </div>
-        <div v-if="topCategories.length" class="flex max-w-full gap-2 overflow-x-auto pb-1 sm:justify-end" :aria-label="messages.storefront.categories">
-          <Button class="shrink-0 cursor-pointer" size="sm" :variant="selectedCategory === null ? 'default' : 'outline'" @click="selectCategory(null)">{{ messages.storefront.all }}</Button>
+        <div v-if="topCategories.length" class="-mx-4 flex w-[calc(100%+2rem)] max-w-none gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:w-auto sm:max-w-full sm:justify-end sm:px-0" :aria-label="messages.storefront.categories">
+          <Button class="h-10 shrink-0 cursor-pointer rounded-full px-4 text-sm" size="sm" :variant="selectedCategory === null ? 'default' : 'outline'" @click="selectCategory(null)">{{ messages.storefront.all }}</Button>
           <template v-for="category in topCategories" :key="category.id">
             <DropdownMenu v-if="childrenOf(category).length">
               <DropdownMenuTrigger as-child>
-                <Button class="shrink-0 cursor-pointer" size="sm" :variant="isCategoryActive(category) ? 'default' : 'outline'">
+                <Button class="h-10 shrink-0 cursor-pointer rounded-full px-4 text-sm" size="sm" :variant="isCategoryActive(category) ? 'default' : 'outline'">
                   {{ selectedChildLabel(category) }}
                   <ChevronDownIcon />
                 </Button>
@@ -80,24 +81,25 @@
         </div>
       </div>
 
-      <div v-if="visibleProducts.length" class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div v-if="visibleProducts.length" class="mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-4 lg:grid-cols-4">
         <article v-for="product in visibleProducts" :key="product.id" class="group overflow-hidden rounded-2xl border bg-card shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-xl">
           <a :href="`/product/${product.slug}`" class="block">
-            <div class="relative aspect-4/3 overflow-hidden bg-muted">
-              <img :src="product.coverImage || defaultProductImage" :alt="productName(product)" class="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
+            <div class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br from-violet-100 via-muted to-muted dark:from-violet-950/40">
+              <img v-if="product.coverImage" :src="product.coverImage" :alt="productName(product)" class="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
+              <div v-else class="flex size-full items-center justify-center"><img :src="brandLogoUrl" :alt="productName(product)" class="size-14 rounded-2xl object-cover shadow-sm ring-1 ring-black/5 sm:size-16" /></div>
               <Badge variant="secondary" class="absolute left-2 top-2 bg-background/90 text-xs backdrop-blur">{{ productCategoryName(product) || messages.storefront.products }}</Badge>
             </div>
-            <div class="flex min-h-28 flex-col p-4">
-              <h3 class="line-clamp-2 text-sm font-semibold tracking-normal">{{ productName(product) }}</h3>
-              <p v-if="productSubtitle(product)" class="mt-1 line-clamp-1 text-xs text-muted-foreground">{{ productSubtitle(product) }}</p>
-              <div class="mt-auto flex items-baseline justify-between gap-2 pt-3">
-                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+            <div class="flex flex-col p-3 sm:min-h-28 sm:p-4">
+              <h3 class="line-clamp-2 text-[15px] font-semibold leading-snug tracking-normal">{{ productName(product) }}</h3>
+              <p v-if="productSubtitle(product)" class="mt-1 line-clamp-1 text-[13px] text-muted-foreground">{{ productSubtitle(product) }}</p>
+              <div class="mt-auto flex flex-col items-start gap-1 pt-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2 sm:pt-3">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px]">
                   <span :class="stockClass(product)">{{ stockLabel(product) }}</span>
                   <span v-if="product.soldCount !== null" class="text-muted-foreground">{{ t(messages.storefront.soldCount, { count: product.soldCount }) }}</span>
                 </div>
                 <div class="flex shrink-0 items-baseline gap-1.5 tabular-nums">
                   <span v-if="hasOriginalPrice(product)" class="text-xs text-muted-foreground line-through">{{ product.originalPrice }}</span>
-                  <span class="text-lg font-semibold leading-none">{{ product.price }}<CurrencyHint /></span>
+                  <span class="text-base font-semibold leading-none sm:text-lg">{{ product.price }}<CurrencyHint /></span>
                 </div>
               </div>
             </div>
@@ -112,29 +114,32 @@
       </div>
     </section>
 
-    <section class="mx-auto w-full max-w-6xl px-5 pb-4">
-      <div class="rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
-        <h2 class="text-xl font-semibold tracking-normal">{{ messages.storefront.guideTitle }}</h2>
-        <p class="mt-1 text-sm text-muted-foreground">{{ messages.storefront.guideSubtitle }}</p>
-        <ol class="mt-6 grid gap-4 sm:grid-cols-3">
-          <li v-for="(step, index) in guideSteps" :key="step.title" class="rounded-2xl bg-muted/50 p-5">
+    <section class="mx-auto w-full max-w-6xl px-4 pb-3 sm:px-5 sm:pb-4">
+      <div class="rounded-2xl border bg-card p-4 shadow-sm sm:rounded-3xl sm:p-8">
+        <h2 class="text-lg font-semibold tracking-normal sm:text-xl">{{ messages.storefront.guideTitle }}</h2>
+        <p class="mt-1 text-[15px] text-muted-foreground">{{ messages.storefront.guideSubtitle }}</p>
+        <ol class="mt-4 grid gap-3 sm:mt-6 sm:grid-cols-3 sm:gap-4">
+          <li v-for="(step, index) in guideSteps" :key="step.title" class="rounded-xl bg-muted/50 p-4 sm:rounded-2xl sm:p-5">
             <span class="flex size-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{{ index + 1 }}</span>
             <h3 class="mt-3 font-semibold">{{ step.title }}</h3>
-            <p class="mt-1.5 text-sm leading-6 text-muted-foreground">{{ step.text }}</p>
+            <p class="mt-1.5 text-[15px] leading-6 text-muted-foreground">{{ step.text }}</p>
           </li>
         </ol>
       </div>
     </section>
 
-    <section class="mx-auto w-full max-w-6xl px-5 pb-12 pt-4">
-      <div class="rounded-3xl border bg-card p-6 shadow-sm sm:p-8">
-        <h2 class="text-xl font-semibold tracking-normal">{{ messages.storefront.faqTitle }}</h2>
-        <p class="mt-1 text-sm text-muted-foreground">{{ messages.storefront.faqSubtitle }}</p>
-        <div class="mt-6 grid gap-4 sm:grid-cols-2">
-          <article v-for="item in faqItems" :key="item.question" class="rounded-2xl bg-muted/50 p-5">
-            <h3 class="font-semibold">{{ item.question }}</h3>
-            <p class="mt-1.5 text-sm leading-6 text-muted-foreground">{{ item.answer }}</p>
-          </article>
+    <section class="mx-auto w-full max-w-6xl px-4 pb-8 pt-2 sm:px-5 sm:pb-12 sm:pt-4">
+      <div class="rounded-2xl border bg-card p-4 shadow-sm sm:rounded-3xl sm:p-8">
+        <h2 class="text-lg font-semibold tracking-normal sm:text-xl">{{ messages.storefront.faqTitle }}</h2>
+        <p class="mt-1 text-[15px] text-muted-foreground">{{ messages.storefront.faqSubtitle }}</p>
+        <div class="mt-3 divide-y sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-4 sm:divide-y-0">
+          <details v-for="(item, index) in faqItems" ref="faqDetails" :key="item.question" :open="index === 0" class="group py-1 sm:rounded-2xl sm:bg-muted/50 sm:p-5 sm:py-5">
+            <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-1.5 font-semibold leading-snug [&::-webkit-details-marker]:hidden">
+              <span>{{ item.question }}</span>
+              <ChevronDownIcon class="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 sm:hidden" />
+            </summary>
+            <p class="pb-3 text-[15px] leading-6 text-muted-foreground sm:pb-0 sm:pt-1.5">{{ item.answer }}</p>
+          </details>
         </div>
       </div>
     </section>
@@ -171,7 +176,6 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { CheckIcon, ChevronDownIcon, InfoIcon, PackageOpenIcon, SearchIcon } from "@lucide/vue";
 import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
-import defaultProductImage from "@/assets/product_img.jpg?url";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
 import PublicNav from "@/components/storefront/PublicNav.vue";
@@ -235,6 +239,7 @@ const noticePopupMode = site.noticePopupMode;
 const noticeCookieName = "storefront-notice-seen";
 const noticePopupOpen = ref(false);
 const noticeDetailOpen = ref(false);
+const faqDetails = ref<HTMLDetailsElement[]>([]);
 
 function writeNoticeSeen() {
   const text = localizedNotice.value.trim();
@@ -247,6 +252,7 @@ function closeNoticePopup(open: boolean) {
   if (!open && noticePopupMode === "once") writeNoticeSeen();
 }
 onMounted(() => {
+  if (window.innerWidth >= 640) faqDetails.value.forEach((item) => { item.open = true; });
   const initialSlug = new URLSearchParams(window.location.search).get("category") ?? pageContext.urlParsed?.search?.category;
   selectedCategory.value = resolveStorefrontCategoryId(data.categories, initialSlug);
   const text = localizedNotice.value.trim();

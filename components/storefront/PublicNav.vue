@@ -1,14 +1,14 @@
 <template>
-  <nav class="flex shrink-0 items-center gap-1" :aria-label="messages.nav.main">
+  <nav class="flex shrink-0 items-center gap-0.5 sm:gap-1" :aria-label="messages.nav.main">
     <template v-if="user">
-      <Button size="sm" variant="ghost" as-child><a href="/account/order"><ClipboardListIcon data-icon="inline-start" />{{ messages.nav.myOrders }}</a></Button>
+      <Button size="sm" variant="ghost" class="h-10 px-2.5 text-sm sm:px-3" as-child><a href="/account/order"><ClipboardListIcon data-icon="inline-start" class="hidden sm:block" />{{ messages.nav.myOrders }}</a></Button>
     </template>
     <template v-else>
-      <a class="pr-2" href="/order">{{ messages.nav.orderLookup }}</a>
+      <a class="flex min-h-10 items-center whitespace-nowrap px-2 text-sm font-medium" href="/order">{{ messages.nav.orderLookup }}</a>
     </template>
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
-        <Button type="button" variant="ghost" size="icon" :aria-label="messages.preferences.language" :title="messages.preferences.language">
+        <Button type="button" variant="ghost" size="icon" class="hidden size-10 sm:inline-flex" :aria-label="messages.preferences.language" :title="messages.preferences.language">
           <LanguagesIcon />
         </Button>
       </DropdownMenuTrigger>
@@ -26,6 +26,7 @@
       type="button"
       variant="ghost"
       size="icon"
+      class="hidden size-10 sm:inline-flex"
       :aria-label="theme === 'light' ? messages.preferences.dark : messages.preferences.light"
       :title="theme === 'light' ? messages.preferences.dark : messages.preferences.light"
       @click="setTheme(theme === 'light' ? 'dark' : 'light')"
@@ -34,15 +35,15 @@
       <MoonIcon v-else />
     </Button>
     <template v-if="!user && unverifiedUser">
-      <Button size="sm" variant="outline" as-child><a href="/verify-email">{{ messages.nav.verifyEmail }}</a></Button>
+      <Button size="sm" variant="outline" class="h-10 px-3 text-sm" as-child><a href="/verify-email">{{ messages.nav.verifyEmail }}</a></Button>
     </template>
     <template v-else-if="!user">
-      <Button size="sm" as-child><a href="/login">{{ messages.nav.signIn }}</a></Button>
+      <Button size="sm" class="h-10 px-3.5 text-sm" as-child><a href="/login">{{ messages.nav.signIn }}</a></Button>
     </template>
     <template v-else>
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
-          <Button type="button" variant="ghost" size="icon" class="rounded-full" :aria-label="t(messages.nav.accountMenu, { name: currentUserName })">
+          <Button type="button" variant="ghost" size="icon" class="size-10 rounded-full" :aria-label="t(messages.nav.accountMenu, { name: currentUserName })">
             <Avatar class="size-8"><AvatarFallback>{{ userInitials }}</AvatarFallback></Avatar>
           </Button>
         </DropdownMenuTrigger>

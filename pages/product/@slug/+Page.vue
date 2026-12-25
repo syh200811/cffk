@@ -1,9 +1,9 @@
 <template>
   <main class="flex h-dvh flex-col overflow-hidden bg-muted/30">
-    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background/95 backdrop-blur"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between px-5"><StorefrontBrand /><PublicNav /></div></header>
+    <header class="fixed inset-x-0 top-0 z-50 border-b bg-background shadow-[0_1px_0_0_var(--border)]"><div class="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-5"><StorefrontBrand /><PublicNav /></div></header>
     <div class="mt-16 flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div class="mx-auto w-full max-w-6xl flex-1 px-5 pb-10 pt-6">
-        <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-5">
+      <div class="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 sm:px-5 sm:pt-6 lg:pb-10">
+        <Breadcrumb :aria-label="messages.productCheckout.breadcrumbAriaLabel" class="mb-3 text-[15px] sm:mb-5">
           <BreadcrumbList>
             <BreadcrumbItem>
               <BreadcrumbLink href="/">{{ messages.productCheckout.breadcrumbHome }}</BreadcrumbLink>
@@ -20,33 +20,37 @@
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        <section class="grid w-full gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <section class="grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
           <article>
-            <div class="overflow-hidden rounded-xl border bg-muted"><img :src="data.coverImage || defaultProductImage" :alt="productName" class="max-h-96 w-full object-cover" /></div>
-            <div class="mt-5">
+            <div class="overflow-hidden rounded-xl border bg-gradient-to-br from-violet-100 via-muted to-muted dark:from-violet-950/40">
+              <img v-if="data.coverImage" :src="data.coverImage" :alt="productName" class="aspect-[16/10] w-full object-cover sm:aspect-auto sm:max-h-96" />
+              <div v-else class="flex h-36 items-center justify-center sm:h-64"><img :src="brandLogoUrl" :alt="productName" class="size-16 rounded-2xl object-cover shadow-sm ring-1 ring-black/5 sm:size-20" /></div>
+            </div>
+            <div class="mt-4 sm:mt-5">
               <div class="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{{ productCategoryName || messages.productCheckout.defaultCategory }}</Badge>
-                <span v-if="data.soldCount !== null" class="text-xs text-muted-foreground">{{ t(messages.storefront.soldCount, { count: data.soldCount }) }}</span>
+                <span v-if="data.soldCount !== null" class="text-[13px] text-muted-foreground">{{ t(messages.storefront.soldCount, { count: data.soldCount }) }}</span>
                 <Button v-if="productPopupNotice" type="button" variant="outline" size="sm" class="h-6 px-2 text-xs" @click="popupNoticeOpen = true">{{ messages.productCheckout.viewProductNotice }}</Button>
               </div>
-              <h1 class="mt-3 text-2xl font-semibold tracking-normal sm:text-3xl">{{ productName }}</h1>
-              <p v-if="productSubtitle" class="mt-2 text-sm leading-6 text-muted-foreground">{{ productSubtitle }}</p>
+              <h1 class="mt-2.5 text-[22px] font-semibold leading-snug tracking-normal sm:mt-3 sm:text-3xl">{{ productName }}</h1>
+              <p class="mt-1.5 text-xl font-semibold text-orange-600 tabular-nums lg:hidden">{{ activeUnitPriceText }}<CurrencyHint /></p>
+              <p v-if="productSubtitle" class="mt-1.5 text-[15px] leading-6 text-muted-foreground">{{ productSubtitle }}</p>
             </div>
-            <section v-if="productDescription" class="mt-6 rounded-xl border bg-card p-5 sm:p-6">
+            <section v-if="productDescription" class="mt-5 rounded-xl border bg-card p-4 sm:mt-6 sm:p-6">
               <h2 class="text-base font-semibold">{{ messages.productCheckout.productDetails }}</h2>
               <!-- `description` is sanitized server-side by sanitizeProductDescription(). -->
               <!-- eslint-disable vue/no-v-html -->
               <div ref="descriptionRef" class="product-rich-content mt-4 text-sm leading-7 text-foreground [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:mb-2 [&_h1]:mt-4 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:text-[1.1rem] [&_h3]:font-semibold [&_img]:my-4 [&_img]:block [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-lg [&_img]:border [&_img]:transition-opacity [&_img]:hover:opacity-90 [&_li]:my-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6" @click="previewDescriptionImage" v-html="productDescription" />
               <!-- eslint-enable vue/no-v-html -->
             </section>
-            <section class="mt-6 rounded-xl border bg-muted/30 p-5 text-sm leading-6 sm:p-6">
+            <section v-if="data.purchaseNote || deliveryHint" class="mt-5 rounded-xl border bg-muted/30 p-4 text-[15px] leading-6 sm:mt-6 sm:p-6">
               <h2 class="font-semibold">{{ messages.productCheckout.purchaseInstructions }}</h2>
-              <div class="mt-3 grid gap-3 text-muted-foreground"><p class="whitespace-pre-wrap">{{ purchaseNote }}</p><p v-if="deliveryHint" class="whitespace-pre-wrap">{{ deliveryHint }}</p></div>
+              <div class="mt-3 grid gap-3 text-muted-foreground"><p v-if="data.purchaseNote" class="whitespace-pre-wrap">{{ purchaseNote }}</p><p v-if="deliveryHint" class="whitespace-pre-wrap">{{ deliveryHint }}</p></div>
             </section>
           </article>
-          <aside class="h-fit lg:sticky lg:top-0">
+          <aside id="buy-form" class="h-fit scroll-mt-20 lg:sticky lg:top-0">
             <Card>
-              <CardHeader>
+              <CardHeader class="px-4 sm:px-6">
                 <CardDescription class="flex items-center gap-2">
                   <span>{{ messages.productCheckout.currentPrice }}</span>
                   <Badge v-if="isWholesaleApplied" variant="secondary">{{ messages.productCheckout.wholesaleApplied }}</Badge>
@@ -55,19 +59,27 @@
                   <span>{{ activeUnitPriceText }}<CurrencyHint /></span>
                   <span v-if="strikethroughUnitPrice" class="text-sm font-normal text-muted-foreground line-through">{{ strikethroughUnitPrice }}</span>
                 </CardTitle>
-              </CardHeader><form class="grid min-w-0 gap-6" novalidate @submit.prevent="submit">
-                <CardContent class="grid min-w-0 gap-4">
+              </CardHeader><form class="grid min-w-0 gap-4 sm:gap-6" novalidate @submit.prevent="submit">
+                <CardContent class="grid min-w-0 gap-3.5 px-4 sm:gap-4 sm:px-6">
                   <div v-if="data.skus.length > 1" class="grid gap-2 text-sm font-medium">
                     <span>{{ messages.productCheckout.selectSku }}</span>
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" :aria-label="messages.productCheckout.selectSku">
-                      <Button v-for="sku in data.skus" :key="sku.id" type="button" :variant="String(sku.id) === selectedSkuId ? 'default' : 'outline'" class="h-auto min-h-10 justify-start whitespace-normal px-3 py-2 text-left text-sm leading-5" :aria-pressed="String(sku.id) === selectedSkuId" @click="selectedSkuId = String(sku.id)">
+                      <Button v-for="sku in data.skus" :key="sku.id" type="button" :variant="String(sku.id) === selectedSkuId ? 'default' : 'outline'" class="h-auto min-h-11 justify-start whitespace-normal px-3 py-2 text-left text-[15px] leading-5" :aria-pressed="String(sku.id) === selectedSkuId" @click="selectedSkuId = String(sku.id)">
                         {{ skuName(sku) }} · {{ sku.price }}
                       </Button>
                     </div>
                   </div>
                   <p v-if="!methods.length" class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{{ messages.productCheckout.noAvailablePaymentChannel }}</p>
-                  <label class="grid min-w-0 gap-2 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.contactEmail }}</span><Input v-model="contactValue" type="email" autocomplete="email" required /></label>
-                  <label class="grid min-w-0 gap-2 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span><Input v-model.number="quantity" type="number" :min="selectedSku.minBuy" :max="purchaseLimit" required /><span v-if="isStockLimited" class="text-xs font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span></label>
+                  <label class="grid min-w-0 gap-2 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.contactEmail }}</span><Input v-model="contactValue" type="email" autocomplete="email" required class="h-11" /></label>
+                  <div class="grid min-w-0 gap-2 text-sm font-medium">
+                    <span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span>
+                    <div class="flex items-stretch gap-2">
+                      <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity <= selectedSku.minBuy" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(-1)"><MinusIcon /></Button>
+                      <Input v-model.number="quantity" type="number" inputmode="numeric" :min="selectedSku.minBuy" :max="purchaseLimit" required class="h-11 min-w-0 flex-1 text-center" />
+                      <Button type="button" variant="outline" size="icon" class="size-11 shrink-0" :disabled="safeQuantity >= purchaseLimit" :aria-label="messages.productCheckout.quantity" @click="stepQuantity(1)"><PlusIcon /></Button>
+                    </div>
+                    <span v-if="isStockLimited" class="text-[13px] font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span>
+                  </div>
                   <div v-if="selectedSku.wholesaleTiers.length" class="grid gap-2 rounded-md border bg-muted/30 p-3 text-xs">
                     <p class="font-medium text-foreground">{{ messages.productCheckout.wholesalePricing }}</p>
                     <div class="flex flex-wrap gap-1.5">
@@ -105,7 +117,7 @@
                         :key="item.key"
                         type="button"
                         :variant="selectedMethod === item.key ? 'default' : 'outline'"
-                        class="h-auto min-h-10 justify-start whitespace-normal px-3 py-2 text-left text-sm leading-5"
+                        class="h-auto min-h-11 justify-center whitespace-normal px-3 py-2 text-center text-[15px] leading-5"
                         :aria-pressed="selectedMethod === item.key"
                         @click="selectedMethod = item.key"
                       >
@@ -116,14 +128,14 @@
                   <div class="grid gap-2 text-sm font-medium">
                     <span>{{ messages.productCheckout.discountCode }}</span>
                     <div class="flex gap-2">
-                      <Input v-model="discountCode" autocomplete="off" :disabled="isWholesaleApplied" @keydown.enter.prevent="onApplyDiscount" />
-                      <Button type="button" variant="outline" :disabled="isWholesaleApplied || discountApplying || !discountCode.trim()" @click="onApplyDiscount">{{ discountApplying ? messages.productCheckout.applyingDiscount : messages.productCheckout.applyDiscount }}</Button>
+                      <Input v-model="discountCode" autocomplete="off" :disabled="isWholesaleApplied" class="h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-70" @keydown.enter.prevent="onApplyDiscount" />
+                      <Button type="button" variant="outline" class="h-11 shrink-0 px-4 disabled:opacity-60" :disabled="isWholesaleApplied || discountApplying || !discountCode.trim()" @click="onApplyDiscount">{{ discountApplying ? messages.productCheckout.applyingDiscount : messages.productCheckout.applyDiscount }}</Button>
                     </div>
-                    <p v-if="isWholesaleApplied" class="text-xs font-normal text-muted-foreground">{{ messages.productCheckout.wholesaleNoDiscountStack }}</p>
+                    <p v-if="isWholesaleApplied" class="text-[13px] font-normal text-muted-foreground">{{ messages.productCheckout.wholesaleNoDiscountStack }}</p>
                   </div>
                   <div v-if="discountPreview" class="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.productCheckout.originalAmount }}</span><span>{{ discountPreview.originalAmount }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ t(messages.productCheckout.appliedDiscount, { code: discountPreview.code }) }}</span><span class="text-destructive">-{{ discountPreview.discountAmount }}</span></div><div class="flex justify-between gap-4 border-t pt-2 font-medium"><span>{{ messages.productCheckout.amountDue }}</span><span>{{ discountPreview.finalAmount }}<CurrencyHint /></span></div></div>
                   <div v-else-if="isWholesaleApplied || safeQuantity > 1" class="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.productCheckout.unitPriceLabel }}</span><span class="tabular-nums">{{ activeUnitPriceText }}</span></div><div class="flex justify-between gap-4 border-t pt-2 font-medium"><span>{{ messages.productCheckout.amountDue }}</span><span class="tabular-nums">{{ subtotalText }}<CurrencyHint /></span></div></div>
-                  <label class="grid gap-2 text-sm font-medium">{{ messages.productCheckout.buyerNote }}<Textarea v-model="buyerNote" rows="3" /></label>
+                  <label class="grid gap-2 text-sm font-medium">{{ messages.productCheckout.buyerNote }}<Textarea v-model="buyerNote" rows="2" class="min-h-11 text-base md:text-sm" /></label>
                   <div v-if="data.customFields.length" class="grid gap-3">
                     <p class="text-sm font-medium">{{ messages.productCheckout.customFieldsTitle }}</p>
                     <label v-for="field in data.customFields" :key="field.id" class="grid gap-2 text-sm font-medium">
@@ -139,7 +151,7 @@
                     </label>
                   </div>
                   <div v-if="checkoutTurnstileEnabled && turnstileSiteKey" ref="turnstileElement" class="min-h-16" />
-                </CardContent><CardFooter class="flex-col items-stretch gap-3"><Button type="submit" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-xs text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
+                </CardContent><CardFooter class="flex-col items-stretch gap-3 px-4 sm:px-6"><Button type="submit" class="h-11 text-[15px]" :loading="loading" :disabled="loading || isOutOfStock || !methods.length">{{ loading ? messages.productCheckout.processingOrder : isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button><p class="whitespace-pre-line wrap-break-word text-[13px] leading-5 text-muted-foreground">{{ checkoutOrderNotice }}</p></CardFooter>
               </form>
             </Card>
           </aside>
@@ -147,6 +159,16 @@
       </div>
 
       <StorefrontFooter />
+    </div>
+
+    <div class="fixed inset-x-0 bottom-0 z-40 border-t bg-background px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] lg:hidden" style="padding-bottom: max(0.75rem, env(safe-area-inset-bottom))">
+      <div class="mx-auto flex max-w-6xl items-center gap-3">
+        <div class="min-w-0 shrink-0">
+          <p class="text-[13px] leading-4 text-muted-foreground">{{ messages.productCheckout.currentPrice }}</p>
+          <p class="truncate text-lg font-semibold leading-6 text-orange-600 tabular-nums">{{ activeUnitPriceText }}<CurrencyHint /></p>
+        </div>
+        <Button type="button" class="h-11 flex-1 text-[15px]" :disabled="isOutOfStock || !methods.length" @click="scrollToBuyForm">{{ isOutOfStock ? messages.storefront.outOfStock : requiresPayment ? messages.productCheckout.submitAndPay : messages.productCheckout.createFreeOrder }}</Button>
+      </div>
     </div>
 
     <Dialog :open="Boolean(previewImage)" @update:open="(open) => { if (!open) previewImage = null; }">
@@ -199,7 +221,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { toTypedSchema } from "@vee-validate/zod";
 import { Field as VeeField, useForm } from "vee-validate";
 import { z } from "zod";
-import { XIcon } from "@lucide/vue";
+import { MinusIcon, PlusIcon, XIcon } from "@lucide/vue";
 import { toast } from "vue-sonner";
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
@@ -217,7 +239,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
-import defaultProductImage from "@/assets/product_img.jpg?url";
+import { LOGO_CAT_DATA_URI as logoUrl } from "@/lib/logo-cat";
 import { clearLocalAddresses, getLocalAddresses, saveLocalAddress, type LocalAddress } from "@/lib/local-addresses";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
@@ -250,6 +272,7 @@ function setCustomFieldValue(id: string, value: unknown) { customFieldValues[id]
 function customFieldText(id: string) { return customFieldInputText(customFieldValues[id]); }
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user?: { id: string; email?: string | null } | null; site?: { orderNotice?: LocalizedNullableText | null } | null };
 const user = pageContext.user ?? null;
+const brandLogoUrl = computed(() => (pageContext.site as { logo?: string | null } | null | undefined)?.logo || logoUrl);
 const checkoutOrderNotice = computed(() => {
   const configured = pageContext.site?.orderNotice
     ? pickLocalizedOptionalText(pageContext.site.orderNotice, locale.value)?.trim()
@@ -275,8 +298,16 @@ const methods = computed<PaymentMethod[]>(() => data.paymentProviders.flatMap((p
 }));
 function methodLabel(item: PaymentMethod) {
   if (!item.channel || !item.multiChannel) return item.name;
+  // 支付宝/微信等渠道名本身够清楚，不再拼 provider 名，避免「支付宝/微信扫码（支付宝）」折行
+  if (item.channel === "alipay" || item.channel === "wxpay" || item.channel === "qqpay") return channelLabel(item.channel);
   const channel = channelLabel(item.channel);
   return locale.value === "en-US" ? `${item.name} (${channel})` : `${item.name}（${channel}）`;
+}
+function stepQuantity(delta: number) {
+  quantity.value = Math.min(purchaseLimit.value, Math.max(selectedSku.value.minBuy, safeQuantity.value + delta));
+}
+function scrollToBuyForm() {
+  document.getElementById("buy-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 const purchaseNote = computed(() => data.purchaseNote || messages.value.productCheckout.defaultPurchaseNote);
 const deliveryHint = computed(() => {
