@@ -16,10 +16,14 @@
     </header>
 
     <div class="mx-auto w-full max-w-6xl flex-1 px-3 pt-3 sm:px-5 sm:pt-5">
-      <div v-if="localizedNotice" class="mb-3 flex items-center gap-2 rounded-xl border border-violet-200/70 bg-violet-100/70 py-1 pl-3 pr-1 text-sm text-violet-950 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-100">
+      <div v-if="localizedNotice" class="mb-3 flex items-center gap-2 overflow-hidden rounded-xl border border-violet-200/70 bg-violet-100/70 px-3 py-2.5 text-sm text-violet-950 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-100" :aria-label="localizedNotice">
         <MegaphoneIcon class="size-4 shrink-0 text-violet-600 dark:text-violet-300" />
-        <p class="m-0 min-w-0 flex-1 truncate leading-6" :title="localizedNotice">{{ localizedNotice }}</p>
-        <button type="button" class="flex min-h-10 shrink-0 cursor-pointer items-center rounded-lg px-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80" @click="noticeDetailOpen = true">{{ messages.storefront.noticeViewFull }}</button>
+        <div class="min-w-0 flex-1 overflow-hidden">
+          <div class="notice-marquee-track flex w-max leading-6">
+            <span class="whitespace-nowrap pr-12">{{ localizedNotice }}</span>
+            <span class="whitespace-nowrap pr-12" aria-hidden="true">{{ localizedNotice }}</span>
+          </div>
+        </div>
       </div>
 
       <section class="rounded-2xl border bg-card p-3 shadow-sm sm:p-5">
@@ -189,18 +193,6 @@
         </DialogFooter>
       </DialogContent>
     </Dialog>
-
-    <Dialog v-model:open="noticeDetailOpen">
-      <DialogContent class="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ messages.storefront.noticeTitle }}</DialogTitle>
-        </DialogHeader>
-        <p class="max-h-[60vh] overflow-y-auto whitespace-pre-wrap wrap-break-word text-sm leading-6 text-muted-foreground">{{ localizedNotice }}</p>
-        <DialogFooter>
-          <DialogClose as-child><Button type="button" class="min-h-11 w-full">{{ messages.common.close }}</Button></DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </main>
 </template>
 
@@ -273,7 +265,6 @@ const localizedSubtitle = computed(() => (site.subtitle ? pickLocalizedText(site
 const noticePopupMode = site.noticePopupMode;
 const noticeCookieName = "storefront-notice-seen";
 const noticePopupOpen = ref(false);
-const noticeDetailOpen = ref(false);
 const faqDetails = ref<HTMLDetailsElement[]>([]);
 
 function writeNoticeSeen() {
@@ -347,3 +338,22 @@ function hasOriginalPrice(product: Product) {
   return product.originalPrice !== null && product.originalPriceMinor !== null && product.originalPriceMinor > product.priceMinor;
 }
 </script>
+
+<style scoped>
+.notice-marquee-track {
+  animation: notice-marquee 14s linear infinite;
+}
+@keyframes notice-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice-marquee-track {
+    animation: none;
+  }
+}
+</style>
