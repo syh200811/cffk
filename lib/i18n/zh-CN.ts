@@ -1,5 +1,28 @@
 const messages = {
   languageName: "简体中文",
+  productCover: {
+    pickFromAlbum: "从相册选图",
+    changeImage: "换一张图",
+    removeImage: "删除图片",
+    compressing: "正在处理图片…",
+    uploading: "上传中 {percent}%",
+    uploaded: "图片已上传，保存商品后前台立刻更新。",
+    decodeFailed: "这张图打不开，请换一张照片。",
+    uploadFailed: "图片上传失败，请重试。",
+  },
+  adminSimple: {
+    home: "首页",
+    orders: "订单",
+    myProducts: "我的商品",
+    addProduct: "上架商品",
+    settings: "设置",
+    advancedSettings: "高级设置",
+    confirmPayment: "确认到账",
+    viewStore: "看商城",
+    todaySummary: "今天卖了 {amount} · 待确认订单 {count} 单",
+    detailData: "详细数据",
+    advancedOptions: "高级选项（一般不用改）",
+  },
   nav: {
     main: "主导航",
     home: "返回首页",

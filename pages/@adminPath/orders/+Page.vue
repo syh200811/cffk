@@ -258,6 +258,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from "vue";
+import { usePageContext } from "vike-vue/usePageContext";
 import AdminDataTable, { type AdminTableColumn } from "@/components/admin/AdminDataTable.vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
 
@@ -297,7 +298,9 @@ const orders = ref<Order[]>(cachedOrders?.orders ?? []);
 const sortedOrders = computed(() => [...orders.value].sort((a, b) => Number(b.awaitingConfirmation) - Number(a.awaitingConfirmation))); const detail = ref<Detail | null>(null); const detailOpen = ref(false); const loading = ref(false); const delivering = ref(false); const replenishingOrderId = ref<number | null>(null); const replenishDialogOpen = ref(false); const replenishTarget = ref<Order | null>(null); const page = ref(1); const pageSize = ref(10); const total = ref(cachedOrders?.total ?? 0); const deliveryOpen = ref(false); const deliveryOrderId = ref<number | null>(null); const deliveryContent = ref("");
 const selectedIds = ref<string[]>([]); const actionDialogOpen = ref(false); const actionBusy = ref(false); const actionMode = ref<"DELETE_SELECTED" | "DELETE_FILTERED" | "CLOSE_PENDING">("DELETE_SELECTED");
 const appliedFilters = ref({ query: "", status: "" as "" | Order["status"], deliveryStatus: "" as "" | Order["deliveryStatus"], startDate: "", endDate: "", awaitingConfirmation: false });
-const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: false });
+// Dashboard "确认到账" deep-links here with ?awaiting=1.
+const awaitingFromUrl = usePageContext().urlParsed.search.awaiting === "1";
+const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: awaitingFromUrl });
 const dateRange = computed({ get: () => ({ start: filters.startDate, end: filters.endDate }), set: (value: { start: string; end: string }) => { filters.startDate = value.start; filters.endDate = value.end; } });
 async function loadOrders() { loading.value = true; try { const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(filters.query ? { query: filters.query } : {}), ...(filters.status ? { status: filters.status } : {}), ...(filters.deliveryStatus ? { deliveryStatus: filters.deliveryStatus } : {}), ...(filters.startDate ? { startDate: filters.startDate } : {}), ...(filters.endDate ? { endDate: filters.endDate } : {}), ...(filters.awaitingConfirmation ? { awaitingConfirmation: true } : {}) }), { errorMessage: "读取订单失败，请稍后重试。" }); orders.value = result.orders; total.value = result.total; if (!filters.query && !filters.status && !filters.awaitingConfirmation) setAdminListCache("admin-orders", { orders: result.orders, total: result.total }); page.value = result.page; selectedIds.value = []; appliedFilters.value = { query: filters.query, status: filters.status, deliveryStatus: filters.deliveryStatus, startDate: filters.startDate, endDate: filters.endDate, awaitingConfirmation: filters.awaitingConfirmation }; } finally { loading.value = false; } }
 const detailCache = new Map<number, { value: Detail; at: number }>();

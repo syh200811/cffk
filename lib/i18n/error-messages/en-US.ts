@@ -193,6 +193,8 @@ export const enUSErrorMessages: Record<string, string> = {
   MEDIA_FILE_READ_FAILED: "The image file could not be read.",
   MEDIA_NOT_FOUND: "The media file does not exist.",
   MEDIA_RECORD_CREATE_FAILED: "The media record could not be saved. Please try again later.",
+  PRODUCT_IMAGE_SIZE_INVALID: "The image is too large. Please choose a smaller one.",
+  PRODUCT_IMAGE_TYPE_INVALID: "This image format is not supported. Please choose another photo.",
 
   PAYMENT_PROVIDER_NAME_REQUIRED: "Enter the payment provider name.",
   PAYMENT_PROVIDER_NOT_FOUND: "The payment provider does not exist.",

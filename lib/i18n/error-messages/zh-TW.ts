@@ -193,6 +193,8 @@ export const zhTWErrorMessages: Record<string, string> = {
   MEDIA_FILE_READ_FAILED: "無法讀取圖片檔案。",
   MEDIA_NOT_FOUND: "媒體檔案不存在。",
   MEDIA_RECORD_CREATE_FAILED: "媒體記錄儲存失敗，請稍後再試。",
+  PRODUCT_IMAGE_SIZE_INVALID: "圖片太大了，請換一張小一點的。",
+  PRODUCT_IMAGE_TYPE_INVALID: "這張圖格式不支援，請換一張照片。",
 
   PAYMENT_PROVIDER_NAME_REQUIRED: "請填寫支付 Provider 名稱。",
   PAYMENT_PROVIDER_NOT_FOUND: "支付 Provider 不存在。",

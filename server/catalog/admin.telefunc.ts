@@ -13,6 +13,7 @@ import { card, category, order, productV2, productSku, supplierBinding } from "@
 import { assertSupplierSkuPublishable } from "@/server/supplier/eligibility";
 import { sanitizeProductPopupNotice } from "./product-description";
 import { invalidatePublicCatalogCache } from "./public";
+import { isProductImageUrl } from "@/lib/product-image";
 
 
 
@@ -111,6 +112,7 @@ function resolveCoverImage(value: unknown) {
   const image = optionalText(value, 2_048, "PRODUCT_COVER_IMAGE_INVALID");
   if (!image) return null;
   if (image.startsWith("/media/proxy/")) return image;
+  if (isProductImageUrl(image)) return image;
   try {
     const url = new URL(image);
     if (url.protocol === "http:" || url.protocol === "https:") return image;

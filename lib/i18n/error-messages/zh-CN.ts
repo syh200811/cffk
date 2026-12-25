@@ -193,6 +193,8 @@ export const zhCNErrorMessages: Record<string, string> = {
   MEDIA_FILE_READ_FAILED: "无法读取图片文件。",
   MEDIA_NOT_FOUND: "媒体文件不存在。",
   MEDIA_RECORD_CREATE_FAILED: "媒体记录保存失败，请稍后重试。",
+  PRODUCT_IMAGE_SIZE_INVALID: "图片太大了，请换一张小一点的。",
+  PRODUCT_IMAGE_TYPE_INVALID: "这张图格式不支持，请换一张照片。",
 
   PAYMENT_PROVIDER_NAME_REQUIRED: "请填写支付 Provider 名称。",
   PAYMENT_PROVIDER_NOT_FOUND: "支付 Provider 不存在。",

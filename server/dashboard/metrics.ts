@@ -1,9 +1,9 @@
-import { eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { createDrizzleDb } from "@/database/drizzle";
 import { card, order, productV2 } from "@/database/drizzle/schema";
 import { getSiteSettings } from "@/server/site/public-settings";
 import { formatCnyMinor } from "@/lib/money";
-import { buildDashboardOrderTrend, dashboardTrendStart, type DashboardOrderTrendPoint } from "@/lib/dashboard-trend";
+import { buildDashboardOrderTrend, dashboardTodayStart, dashboardTrendStart, type DashboardOrderTrendPoint } from "@/lib/dashboard-trend";
 
 export type DashboardData = {
   metrics: {
@@ -12,6 +12,8 @@ export type DashboardData = {
     paidAmount: string;
     activeProducts: number;
     availableCards: number;
+    todayPaidAmount: string;
+    pendingConfirmOrders: number;
   };
   orderTrend: DashboardOrderTrendPoint[];
 };
@@ -21,8 +23,9 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
   const settings = await getSiteSettings(database);
   const now = new Date();
   const trendStart = dashboardTrendStart(now, settings.timezone);
+  const todayStart = dashboardTodayStart(now, settings.timezone);
 
-  const [orders, products, cards, trendOrders] = await Promise.all([
+  const [orders, products, cards, trendOrders, today, pending] = await Promise.all([
     db.select({
       totalOrders: sql<number>`count(*)`,
       paidOrders: sql<number>`sum(case when ${order.paymentStatus} = 'PAID' then 1 else 0 end)`,
@@ -37,6 +40,15 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
       })
       .from(order)
       .where(gte(order.createdAt, trendStart)),
+    db.select({
+      todayPaidAmount: sql<number>`sum(case when ${order.paymentStatus} = 'PAID' then ${order.baseAmount} else 0 end)`,
+    }).from(order).where(gte(order.paidAt, todayStart)),
+    db.select({ count: sql<number>`count(*)` }).from(order).where(and(
+      eq(order.paymentProvider, "MANUAL_QR"),
+      eq(order.status, "PENDING"),
+      eq(order.paymentStatus, "UNPAID"),
+      isNotNull(order.buyerClaimedPaidAt),
+    )),
   ]);
 
   return {
@@ -46,6 +58,8 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
       paidAmount: formatCnyMinor(orders[0]?.paidAmount ?? 0),
       activeProducts: products[0]?.activeProducts ?? 0,
       availableCards: cards[0]?.count ?? 0,
+      todayPaidAmount: formatCnyMinor(today[0]?.todayPaidAmount ?? 0),
+      pendingConfirmOrders: pending[0]?.count ?? 0,
     },
     orderTrend: buildDashboardOrderTrend(trendOrders, settings.timezone, now),
   };

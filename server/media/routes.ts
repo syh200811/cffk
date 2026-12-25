@@ -8,6 +8,7 @@ import { isRoot } from "@/server/admin";
 import { getRequestSession } from "@/server/better-auth-handler";
 import { canonicalProxyRequest, cleanFileKey, fileKeyFromProxyPath, objectRequestUrl, readMediaCache, storageFetchWithRetry, writeMediaCache } from "./storage-client";
 import { getMediaConfig, uploadMedia } from "./service";
+import { registerProductImageRoutes } from "./product-image-routes";
 
 const MAX_REQUEST_BYTES = 10 * 1024 * 1024 + 1024 * 1024;
 type Bindings = Record<string, unknown> & { DB: D1Database };
@@ -20,6 +21,7 @@ async function requireRoot(context: Context<{ Bindings: Bindings }>): Promise<{ 
 }
 
 export function registerMediaRoutes(app: Hono<{ Bindings: Bindings }>) {
+  registerProductImageRoutes(app, requireRoot);
   app.post("/api/media/upload", async (context: Context<{ Bindings: Bindings }>) => {
     const user = await requireRoot(context);
     if (user === false) return context.json(body("ADMIN_ACCESS_REQUIRED", "管理员身份已失效，请重新登录。"), 403);

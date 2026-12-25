@@ -30,27 +30,27 @@ export const adminPages = {
     description: "修改当前管理员的昵称、邮箱和登录密码。",
   },
   dashboard: {
-    title: "面板",
+    title: "首页",
     path: "/dash",
-    pageTitle: "运营面板",
+    pageTitle: "首页",
     description: "当前店铺的真实运营汇总。",
   },
   categories: {
-    title: "分类管理",
+    title: "商品分类",
     path: "/catalog/categories",
     pageTitle: "分类管理",
     description: "管理商品分类、排序、启用状态与首页推荐分类。",
   },
   products: {
-    title: "商品列表",
+    title: "我的商品",
     path: "/catalog/products",
     pageTitle: "商品管理",
     description: "管理商品价格、分类、上下架状态和购买限制。",
   },
   productNew: {
-    title: "添加商品",
+    title: "上架商品",
     path: "/catalog/products/new",
-    pageTitle: "添加商品",
+    pageTitle: "上架商品",
     description: "完整配置商品信息、发货规则和发布状态。",
   },
   productEdit: {
@@ -60,13 +60,13 @@ export const adminPages = {
     description: "编辑商品信息、发货规则和发布状态。",
   },
   cards: {
-    title: "卡密管理",
+    title: "卡密库存",
     path: "/catalog/cards",
     pageTitle: "卡密管理",
     description: "管理自动发货商品的卡密库存、批次与发售状态。",
   },
   discounts: {
-    title: "优惠券管理",
+    title: "优惠券",
     path: "/catalog/discounts",
     pageTitle: "优惠券管理",
     description: "创建优惠规则、限制使用次数和适用商品。",
@@ -90,13 +90,13 @@ export const adminPages = {
     description: "查看采购状态、成本、错误并执行重试、对账和账号重选。",
   },
   orders: {
-    title: "订单管理",
+    title: "订单",
     path: "/orders",
-    pageTitle: "订单管理",
+    pageTitle: "订单",
     description: "查看订单、关闭未支付订单，并处理人工、物流及自动发货恢复。",
   },
   users: {
-    title: "用户管理",
+    title: "买家账号",
     path: "/users",
     pageTitle: "用户管理",
     description: "查看已注册用户的基础资料、验证状态与双因素认证状态。",
@@ -144,7 +144,7 @@ export const adminPages = {
     description: "配置 Telegram Bot 通知渠道。",
   },
   payments: {
-    title: "支付配置",
+    title: "收款设置",
     path: "/system/payments",
     pageTitle: "支付配置",
     description: "管理支付渠道和支付日志。",
@@ -156,19 +156,19 @@ export const adminPages = {
     description: "查看已脱敏的支付事件与验证结果。",
   },
   media: {
-    title: "媒体存储",
+    title: "图片存储",
     path: "/system/media",
     pageTitle: "媒体存储配置",
     description: "配置 S3 兼容存储与保存在 D1 的访问凭据。",
   },
   settings: {
-    title: "站点配置",
+    title: "设置",
     path: "/system/settings",
-    pageTitle: "站点配置",
+    pageTitle: "设置",
     description: "管理公开商城、站点资源和默认 SEO 配置。"
   },
   security: {
-    title: "安全配置",
+    title: "安全设置",
     path: "/system/security",
     pageTitle: "安全配置",
     description: "管理站点安全配置。",
@@ -217,6 +217,37 @@ export const adminNavigation = {
   },
 
 } as const satisfies Record<string, AdminPageMeta | AdminNavigationGroup>;
+
+// Simple admin: five everyday entries up front, everything else tucked
+// into one collapsed "高级设置" group. Links and pages are unchanged.
+export const adminSimpleNavigation = [
+  adminPages.dashboard,
+  adminPages.orders,
+  adminPages.products,
+  adminPages.productNew,
+  adminPages.settings,
+] as const;
+
+export const adminAdvancedNavigation: readonly AdminNavigationGroup[] = [
+  { title: "商品", items: [adminPages.categories, adminPages.cards, adminPages.discounts] },
+  { title: "买家", items: [adminPages.users] },
+  { title: "供应商", items: [adminPages.supplierAccounts, adminPages.supplierProducts, adminPages.supplierOrders] },
+  {
+    title: "消息推送",
+    items: [
+      adminPages.pushConfig,
+      adminPages.mailTemplates,
+      { ...adminPages.email, items: [adminPages.mailPostOffice] },
+      adminPages.wecom,
+      adminPages.telegram,
+      adminPages.pushLogs,
+    ],
+  },
+  {
+    title: "系统",
+    items: [adminPages.payments, adminPages.paymentLogs, adminPages.media, adminPages.security, adminPages.tasks, adminPages.dataMigration],
+  },
+];
 
 const navigationGroups: readonly AdminNavigationGroup[] = [
   adminNavigation.product,

@@ -710,6 +710,18 @@ export const media = sqliteTable(
   (table) => [uniqueIndex("media_fileKey_unique").on(table.fileKey), index("media_mimeType_idx").on(table.mimeType), index("media_path_idx").on(table.path), index("media_uploadedAt_id_idx").on(table.uploadedAt, table.id)],
 );
 
+// Product cover images uploaded from the admin's phone photo library.
+// Bytes live in D1 as base64 so no S3/external storage config is needed;
+// served immutably at /assets/product-img/<id>.jpg.
+export const productImage = sqliteTable("productImage", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  mimeType: text("mimeType").notNull(),
+  dataBase64: text("dataBase64").notNull(),
+  byteSize: integer("byteSize").notNull(),
+  uploadedBy: text("uploadedBy").notNull().references(() => user.id),
+  createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
+});
+
 export const schema = {
   user,
   session,
@@ -747,4 +759,5 @@ export const schema = {
 
   s3Config,
   media,
+  productImage,
 };

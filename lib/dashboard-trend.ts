@@ -35,6 +35,10 @@ export function dashboardTrendStart(now: Date, timezone: string, days: Dashboard
   return dateBoundaryInTimezone(shiftDateKey(dateKey(now, timezone), -(days - 1)), timezone);
 }
 
+export function dashboardTodayStart(now: Date, timezone: string) {
+  return dateBoundaryInTimezone(dateKey(now, timezone), timezone);
+}
+
 export function buildDashboardOrderTrend(
   records: OrderTrendRecord[],
   timezone: string,

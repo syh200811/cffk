@@ -2,6 +2,29 @@ import type { Messages } from "@/lib/i18n/zh-CN";
 
 export default {
   languageName: "繁體中文",
+  productCover: {
+    pickFromAlbum: "從相簿選圖",
+    changeImage: "換一張圖",
+    removeImage: "刪除圖片",
+    compressing: "正在處理圖片…",
+    uploading: "上傳中 {percent}%",
+    uploaded: "圖片已上傳，儲存商品後前台立刻更新。",
+    decodeFailed: "這張圖打不開，請換一張照片。",
+    uploadFailed: "圖片上傳失敗，請重試。",
+  },
+  adminSimple: {
+    home: "首頁",
+    orders: "訂單",
+    myProducts: "我的商品",
+    addProduct: "上架商品",
+    settings: "設定",
+    advancedSettings: "進階設定",
+    confirmPayment: "確認到帳",
+    viewStore: "看商城",
+    todaySummary: "今天賣了 {amount} · 待確認訂單 {count} 單",
+    detailData: "詳細數據",
+    advancedOptions: "進階選項（一般不用改）",
+  },
   nav: {
     main: "主導覽",
     home: "返回首頁",

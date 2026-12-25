@@ -7,20 +7,30 @@
     <form id="product-editor-form" class="border-t" novalidate @submit.prevent="submit">
       <div class="grid gap-8 px-6 py-6 lg:grid-cols-[minmax(0,3fr)_minmax(20rem,1fr)]">
         <FieldGroup class="min-w-0 gap-6">
-          <FieldSet class="gap-4">
-            <FieldLegend>多语言内容</FieldLegend>
-            <Field>
-              <FieldLabel for="product-locale">编辑语言</FieldLabel>
-              <Select :model-value="editorLocale" @update:model-value="setEditorLocale"><SelectTrigger id="product-locale" class="w-48"><SelectValue /></SelectTrigger><SelectContent><SelectItem v-for="option in localeOptions" :key="option.value" :value="option.value">{{ option.label }}</SelectItem></SelectContent></Select>
-              <FieldDescription>简体中文是默认内容；切换语言可维护名称、副标题和商品详情的译文，留空时回退到简体中文。</FieldDescription>
-            </Field>
-          </FieldSet>
+          <details class="group rounded-lg border">
+            <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">高级选项（一般不用改）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+            <div class="flex flex-col gap-6 border-t p-4">
+              <FieldSet class="gap-4">
+                <FieldLegend>多语言内容</FieldLegend>
+                <Field>
+                  <FieldLabel for="product-locale">编辑语言</FieldLabel>
+                  <Select :model-value="editorLocale" @update:model-value="setEditorLocale"><SelectTrigger id="product-locale" class="w-48"><SelectValue /></SelectTrigger><SelectContent><SelectItem v-for="option in localeOptions" :key="option.value" :value="option.value">{{ option.label }}</SelectItem></SelectContent></Select>
+                  <FieldDescription>简体中文是默认内容；切换语言可维护名称、副标题和商品详情的译文，留空时回退到简体中文。</FieldDescription>
+                </Field>
+              </FieldSet>
+            </div>
+          </details>
           <FieldSeparator />
-          <FieldSet class="gap-4"><FieldLegend><span class="text-destructive">*</span> 商品名称</FieldLegend><VeeField v-slot="{ componentField, errors }" name="name"><Field v-show="editorLocale === 'zh-CN'" :data-invalid="errors.length > 0"><Input id="product-name" v-bind="componentField" placeholder="例如：Pro 会员月卡" aria-label="商品名称" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><Field v-show="editorLocale !== 'zh-CN'"><FieldLabel for="product-name-translation">商品名称（{{ localeLabel(editorLocale) }}）</FieldLabel><Input id="product-name-translation" v-model="activeTranslation.name" placeholder="留空则使用简体中文名称" /></Field></FieldSet>
+          <FieldSet class="gap-4"><FieldLegend><span class="text-destructive">*</span> 商品名</FieldLegend><VeeField v-slot="{ componentField, errors }" name="name"><Field v-show="editorLocale === 'zh-CN'" :data-invalid="errors.length > 0"><Input id="product-name" v-bind="componentField" placeholder="例如：Pro 会员月卡" aria-label="商品名称" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><Field v-show="editorLocale !== 'zh-CN'"><FieldLabel for="product-name-translation">商品名称（{{ localeLabel(editorLocale) }}）</FieldLabel><Input id="product-name-translation" v-model="activeTranslation.name" placeholder="留空则使用简体中文名称" /></Field></FieldSet>
           <FieldSeparator />
           <FieldSet class="gap-4"><FieldLegend><span class="text-destructive">*</span> 商品详情</FieldLegend><VeeField v-slot="{ errors }" name="description"><Field v-show="editorLocale === 'zh-CN'" :data-invalid="errors.length > 0"><ProductRichTextEditor :model-value="values.description" @update:model-value="setFieldValue('description', $event)" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><Field v-show="editorLocale !== 'zh-CN'"><ProductRichTextEditor :model-value="activeTranslation.description" @update:model-value="activeTranslation.description = $event" /></Field></FieldSet>
           <FieldSeparator />
-          <FieldSet class="gap-4"><FieldLegend>购买须知</FieldLegend><VeeField v-slot="{ componentField }" name="purchaseNote"><Field><Textarea v-bind="componentField" rows="3" placeholder="例如：虚拟商品售出后不支持退款，请确认商品信息后购买" aria-label="购买须知" /></Field></VeeField></FieldSet>
+          <details class="group rounded-lg border">
+            <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">购买须知（可选）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+            <div class="border-t p-4">
+              <FieldSet class="gap-4"><FieldLegend>购买须知</FieldLegend><VeeField v-slot="{ componentField }" name="purchaseNote"><Field><Textarea v-bind="componentField" rows="3" placeholder="例如：虚拟商品售出后不支持退款，请确认商品信息后购买" aria-label="购买须知" /></Field></VeeField></FieldSet>
+            </div>
+          </details>
           <FieldSeparator />
           <FieldSet v-if="isSupplierProduct" class="gap-2">
             <FieldLegend>履约方式</FieldLegend>
@@ -39,7 +49,7 @@
           <FieldSeparator />
           <FieldSet class="min-w-0 gap-4">
             <div class="flex items-center justify-between gap-3">
-              <FieldLegend>SKU 与价格</FieldLegend>
+              <FieldLegend>价格、库存和发货内容</FieldLegend>
               <Button v-if="!isSupplierProduct" type="button" variant="outline" size="sm" :disabled="saving || skuSaving" @click="addSku">
                 <PlusIcon data-icon="inline-start" />
                 添加 SKU
@@ -198,14 +208,29 @@
 
         <aside class="lg:border-l lg:pl-8">
           <FieldGroup class="gap-6">
-            <FieldSet class="gap-4"><FieldLegend>商品分类</FieldLegend><VeeField v-slot="{ errors }" name="categoryId"><Field :data-invalid="errors.length > 0"><FieldLabel for="product-category"><span class="text-destructive">*</span> 分类</FieldLabel><Select :model-value="String(values.categoryId || '')" @update:model-value="setFieldValue('categoryId', Number($event))"><SelectTrigger id="product-category" :aria-invalid="errors.length > 0"><SelectValue placeholder="选择分类" /></SelectTrigger><SelectContent><SelectItem v-for="item in categoryOptions" :key="item.id" :value="String(item.id)">{{ item.name }}</SelectItem></SelectContent></Select><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><VeeField v-slot="{ componentField }" name="sort"><Field><FieldLabel>商品排序</FieldLabel><Input v-bind="componentField" type="number" min="0" /><FieldDescription>用于商品列表中的显示顺序。</FieldDescription></Field></VeeField></FieldSet>
-            <FieldSeparator />
-            <FieldSet class="gap-4"><FieldLegend>SEO</FieldLegend><VeeField v-slot="{ componentField, errors }" name="slug"><Field :data-invalid="errors.length > 0"><FieldLabel for="product-slug">Slug</FieldLabel><Input id="product-slug" v-bind="componentField" placeholder="留空则自动生成" :aria-invalid="errors.length > 0" @update:model-value="onSlug" /><FieldDescription>前台路径：/product/{{ values.slug || "slug" }}</FieldDescription><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><VeeField v-slot="{ componentField }" name="subtitle"><Field v-show="editorLocale === 'zh-CN'"><FieldLabel for="product-subtitle">副标题</FieldLabel><Input id="product-subtitle" v-bind="componentField" placeholder="用于 SEO 摘要，建议包含核心关键词" /></Field></VeeField><Field v-show="editorLocale !== 'zh-CN'"><FieldLabel for="product-subtitle-translation">副标题（{{ localeLabel(editorLocale) }}）</FieldLabel><Input id="product-subtitle-translation" v-model="activeTranslation.subtitle" placeholder="留空则使用简体中文副标题" /></Field></FieldSet>
-            <FieldSeparator />
-            <FieldSet class="gap-4"><FieldLegend>商品封面</FieldLegend><VeeField v-slot="{ componentField }" name="coverImage"><Field><FieldLabel for="product-cover">封面 URL</FieldLabel><div class="grid gap-2"><Input id="product-cover" v-bind="componentField" placeholder="/media/proxy/... 或外部图片 URL" /><Button type="button" variant="outline" @click="mediaPickerOpen = true">从媒体库选择</Button></div><img v-if="values.coverImage" :src="values.coverImage" alt="商品封面预览" class="aspect-video w-full rounded-md border object-cover" /></Field></VeeField></FieldSet>
+            <FieldSet class="gap-4">
+              <FieldLegend>封面图</FieldLegend>
+              <VeeField v-slot="{ componentField }" name="coverImage">
+                <Field>
+                  <img v-if="values.coverImage" :src="values.coverImage" alt="商品封面预览" class="aspect-video w-full rounded-md border object-cover" />
+                  <div v-else class="flex aspect-video w-full items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">还没有封面图</div>
+                  <input ref="coverFileInput" type="file" accept="image/*" class="hidden" @change="onCoverFilePicked" />
+                  <Button type="button" class="h-12 w-full text-base" :disabled="coverUploading" @click="coverFileInput?.click()">
+                    {{ coverUploading ? coverUploadStatus : values.coverImage ? "从相册换一张图" : "从相册选图" }}
+                  </Button>
+                  <p v-if="coverUploadMessage" class="text-sm text-muted-foreground">{{ coverUploadMessage }}</p>
+                  <div class="grid grid-cols-2 gap-2">
+                    <Button type="button" variant="outline" class="h-11" @click="mediaPickerOpen = true">从媒体库选择</Button>
+                    <Button v-if="values.coverImage" type="button" variant="outline" class="h-11 border-destructive/30 text-destructive" :disabled="coverUploading" @click="setFieldValue('coverImage', '')">删除图片</Button>
+                  </div>
+                  <FieldLabel for="product-cover">或填图片链接</FieldLabel>
+                  <Input id="product-cover" v-bind="componentField" placeholder="/media/proxy/... 或外部图片 URL" />
+                </Field>
+              </VeeField>
+            </FieldSet>
             <FieldSeparator />
             <FieldSet class="gap-4">
-              <FieldLegend>发布设置</FieldLegend>
+              <FieldLegend>上下架</FieldLegend>
               <VeeField name="status"><Field><FieldLabel>状态</FieldLabel><Select v-model="status"><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="DRAFT">草稿</SelectItem><SelectItem value="ACTIVE">上架</SelectItem><SelectItem value="INACTIVE">下架</SelectItem></SelectContent></Select></Field></VeeField>
               <Field v-if="!isSupplierProduct" orientation="horizontal">
                 <div class="flex-1">
@@ -216,52 +241,57 @@
               </Field>
             </FieldSet>
             <FieldSeparator />
-            <FieldSet v-if="isSupplierProduct" class="gap-2">
-              <FieldLegend>自定义表单</FieldLegend>
-              <FieldDescription>上游商品不支持自定义表单</FieldDescription>
-            </FieldSet>
-            <FieldSet v-else class="gap-3">
-              <FieldLegend>自定义表单</FieldLegend>
-              <FieldDescription>购买时在备注下方展示这些输入框；填写内容会保存到订单，并随通知发送给管理员。</FieldDescription>
-              <div v-if="customFields.length" class="grid gap-3 rounded-md border p-3">
-                <div v-for="field in customFields" :key="field.id" class="grid gap-2">
-                  <span class="flex items-center gap-1 text-sm font-medium"><span v-if="field.required" class="text-destructive">*</span>{{ customFieldPreview(field, 'label') }}</span>
-                  <Select v-if="field.type === 'select'" disabled>
-                    <SelectTrigger class="w-full" :aria-label="customFieldPreview(field, 'label')"><SelectValue :placeholder="customFieldPreview(field, 'placeholder') || selectPlaceholderText" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem v-for="option in field.options ?? []" :key="option.id" :value="option.id">{{ customFieldOptionPreview(field, option) }}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Input v-else-if="field.type === 'number'" type="number" disabled :placeholder="customFieldPreview(field, 'placeholder')" />
-                  <Input v-else disabled :placeholder="customFieldPreview(field, 'placeholder')" />
-                  <span v-if="field.type === 'select'" class="text-xs text-muted-foreground">选项：{{ customFieldOptionsPreview(field) }}</span>
-                  <span v-if="field.pattern" class="text-xs text-muted-foreground">校验：{{ field.pattern }}</span>
-                </div>
+            <details class="group rounded-lg border">
+              <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">高级选项（一般不用改）<span class="text-muted-foreground transition-transform group-open:rotate-180">▾</span></summary>
+              <div class="flex flex-col gap-6 border-t p-4">
+                <FieldSet class="gap-4"><FieldLegend>商品分类（高级）</FieldLegend><VeeField v-slot="{ errors }" name="categoryId"><Field :data-invalid="errors.length > 0"><FieldLabel for="product-category"><span class="text-destructive">*</span> 分类</FieldLabel><Select :model-value="String(values.categoryId || '')" @update:model-value="setFieldValue('categoryId', Number($event))"><SelectTrigger id="product-category" :aria-invalid="errors.length > 0"><SelectValue placeholder="选择分类" /></SelectTrigger><SelectContent><SelectItem v-for="item in categoryOptions" :key="item.id" :value="String(item.id)">{{ item.name }}</SelectItem></SelectContent></Select><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><VeeField v-slot="{ componentField }" name="sort"><Field><FieldLabel>商品排序</FieldLabel><Input v-bind="componentField" type="number" min="0" /><FieldDescription>用于商品列表中的显示顺序。</FieldDescription></Field></VeeField></FieldSet>
+                <FieldSet class="gap-4"><FieldLegend>SEO</FieldLegend><VeeField v-slot="{ componentField, errors }" name="slug"><Field :data-invalid="errors.length > 0"><FieldLabel for="product-slug">Slug</FieldLabel><Input id="product-slug" v-bind="componentField" placeholder="留空则自动生成" :aria-invalid="errors.length > 0" @update:model-value="onSlug" /><FieldDescription>前台路径：/product/{{ values.slug || "slug" }}</FieldDescription><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField><VeeField v-slot="{ componentField }" name="subtitle"><Field v-show="editorLocale === 'zh-CN'"><FieldLabel for="product-subtitle">副标题</FieldLabel><Input id="product-subtitle" v-bind="componentField" placeholder="用于 SEO 摘要，建议包含核心关键词" /></Field></VeeField><Field v-show="editorLocale !== 'zh-CN'"><FieldLabel for="product-subtitle-translation">副标题（{{ localeLabel(editorLocale) }}）</FieldLabel><Input id="product-subtitle-translation" v-model="activeTranslation.subtitle" placeholder="留空则使用简体中文副标题" /></Field></FieldSet>
+                <FieldSet v-if="isSupplierProduct" class="gap-2">
+                  <FieldLegend>自定义表单</FieldLegend>
+                  <FieldDescription>上游商品不支持自定义表单</FieldDescription>
+                </FieldSet>
+                <FieldSet v-else class="gap-3">
+                  <FieldLegend>自定义表单</FieldLegend>
+                  <FieldDescription>购买时在备注下方展示这些输入框；填写内容会保存到订单，并随通知发送给管理员。</FieldDescription>
+                  <div v-if="customFields.length" class="grid gap-3 rounded-md border p-3">
+                    <div v-for="field in customFields" :key="field.id" class="grid gap-2">
+                      <span class="flex items-center gap-1 text-sm font-medium"><span v-if="field.required" class="text-destructive">*</span>{{ customFieldPreview(field, 'label') }}</span>
+                      <Select v-if="field.type === 'select'" disabled>
+                        <SelectTrigger class="w-full" :aria-label="customFieldPreview(field, 'label')"><SelectValue :placeholder="customFieldPreview(field, 'placeholder') || selectPlaceholderText" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem v-for="option in field.options ?? []" :key="option.id" :value="option.id">{{ customFieldOptionPreview(field, option) }}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Input v-else-if="field.type === 'number'" type="number" disabled :placeholder="customFieldPreview(field, 'placeholder')" />
+                      <Input v-else disabled :placeholder="customFieldPreview(field, 'placeholder')" />
+                      <span v-if="field.type === 'select'" class="text-xs text-muted-foreground">选项：{{ customFieldOptionsPreview(field) }}</span>
+                      <span v-if="field.pattern" class="text-xs text-muted-foreground">校验：{{ field.pattern }}</span>
+                    </div>
+                  </div>
+                  <p v-else class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">尚未配置自定义字段。</p>
+                  <Button type="button" variant="outline" size="sm" :disabled="saving" @click="customFieldsDialogOpen = true">{{ customFields.length ? "编辑自定义表单" : "配置自定义表单" }}</Button>
+                </FieldSet>
+                <FieldSet class="gap-3">
+                  <FieldLegend>收款渠道</FieldLegend>
+                  <FieldDescription>默认使用全站启用渠道，也可以只允许这个商品使用部分渠道。</FieldDescription>
+                  <div class="rounded-md border p-3">
+                    <p class="text-sm font-medium">{{ paymentChannelsSummary }}</p>
+                    <p v-if="paymentChannelsWarning" class="mt-1 text-xs text-orange-600 dark:text-orange-400">当前没有可用的收款渠道，买家将无法下单。</p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" :disabled="saving" @click="paymentChannelsDialogOpen = true">配置收款渠道</Button>
+                </FieldSet>
+                <FieldSet class="gap-3">
+                  <FieldLegend>商品弹窗公告</FieldLegend>
+                  <FieldDescription>每次进入商品详情页都会弹窗提醒买家，且必须点击确认按钮才能关闭；留空则不弹窗。</FieldDescription>
+                  <div v-if="popupNoticeConfigured" class="flex flex-col gap-1.5 rounded-md border p-3">
+                    <p class="text-sm font-medium">{{ popupNoticeSummary }}</p>
+                    <p v-if="popupNoticeExcerpt" class="line-clamp-2 text-xs text-muted-foreground">{{ popupNoticeExcerpt }}</p>
+                  </div>
+                  <p v-else class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">尚未配置商品弹窗公告。</p>
+                  <Button type="button" variant="outline" size="sm" :disabled="saving" @click="popupNoticeDialogOpen = true">{{ popupNoticeConfigured ? "编辑弹窗公告" : "配置弹窗公告" }}</Button>
+                </FieldSet>
               </div>
-              <p v-else class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">尚未配置自定义字段。</p>
-              <Button type="button" variant="outline" size="sm" :disabled="saving" @click="customFieldsDialogOpen = true">{{ customFields.length ? "编辑自定义表单" : "配置自定义表单" }}</Button>
-            </FieldSet>
-            <FieldSeparator />
-            <FieldSet class="gap-3">
-              <FieldLegend>收款渠道</FieldLegend>
-              <FieldDescription>默认使用全站启用渠道，也可以只允许这个商品使用部分渠道。</FieldDescription>
-              <div class="rounded-md border p-3">
-                <p class="text-sm font-medium">{{ paymentChannelsSummary }}</p>
-                <p v-if="paymentChannelsWarning" class="mt-1 text-xs text-orange-600 dark:text-orange-400">当前没有可用的收款渠道，买家将无法下单。</p>
-              </div>
-              <Button type="button" variant="outline" size="sm" :disabled="saving" @click="paymentChannelsDialogOpen = true">配置收款渠道</Button>
-            </FieldSet>
-            <FieldSeparator />
-            <FieldSet class="gap-3">
-              <FieldLegend>商品弹窗公告</FieldLegend>
-              <FieldDescription>每次进入商品详情页都会弹窗提醒买家，且必须点击确认按钮才能关闭；留空则不弹窗。</FieldDescription>
-              <div v-if="popupNoticeConfigured" class="flex flex-col gap-1.5 rounded-md border p-3">
-                <p class="text-sm font-medium">{{ popupNoticeSummary }}</p>
-                <p v-if="popupNoticeExcerpt" class="line-clamp-2 text-xs text-muted-foreground">{{ popupNoticeExcerpt }}</p>
-              </div>
-              <p v-else class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">尚未配置商品弹窗公告。</p>
-              <Button type="button" variant="outline" size="sm" :disabled="saving" @click="popupNoticeDialogOpen = true">{{ popupNoticeConfigured ? "编辑弹窗公告" : "配置弹窗公告" }}</Button>
-            </FieldSet>
+            </details>
           </FieldGroup>
         </aside>
       </div>
@@ -339,6 +369,7 @@ import type { CustomFieldConfig, CustomFieldOption } from "@/lib/custom-fields";
 import type { ContentTranslations } from "@/lib/content-translations";
 import { formatWholesaleTiersForAdmin, parseWholesaleTiers, type WholesaleTierInput } from "@/lib/wholesale-pricing";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { compressImageForUpload, uploadProductImage } from "@/lib/compress-image";
 import { onDeleteProductSku, onGetCatalogAdminData, onGetProductAdminDetail, onSaveProduct, onSaveProductSku, onSaveSupplierProductPresentation } from "@/server/catalog/admin.telefunc";
 import { onGetPaymentProviders } from "@/server/payment/admin.telefunc";
 import ProductRichTextEditor from "./ProductRichTextEditor.vue";
@@ -368,7 +399,40 @@ const paymentProviderOptions = ref<PaymentChannelOption[]>([]);
 const paymentChannelsDialogOpen = ref(false);
 const popupNoticeDialogOpen = ref(false);
 const saving = ref(false); const loading = ref(false); const mediaPickerOpen = ref(false); const slugTouched = ref(Boolean(props.productId));
+const coverFileInput = ref<HTMLInputElement | null>(null);
+const coverUploading = ref(false);
+const coverUploadStatus = ref("");
+const coverUploadMessage = ref("");
+
 const { values, handleSubmit, resetForm, setFieldValue } = useForm<ProductForm>({ validationSchema: toTypedSchema(productFormSchema), initialValues: defaultProductForm(), keepValuesOnUnmount: true });
+async function onCoverFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || coverUploading.value) return;
+  coverUploading.value = true;
+  coverUploadMessage.value = "";
+  try {
+    coverUploadStatus.value = "正在处理图片…";
+    const blob = await compressImageForUpload(file);
+    coverUploadStatus.value = "上传中 0%";
+    const { url } = await uploadProductImage(blob, (percent) => { coverUploadStatus.value = `上传中 ${percent}%`; });
+    setFieldValue("coverImage", url);
+    coverUploadMessage.value = "图片已上传，保存商品后前台立刻更新。";
+    toast.success("封面图已上传。");
+  } catch (error) {
+    const message = error instanceof Error && error.message === "IMAGE_DECODE_FAILED"
+      ? "这张图打不开，请换一张照片。"
+      : error instanceof Error && error.message === "IMAGE_TOO_LARGE"
+        ? "图片太大了，请换一张小一点的。"
+        : error instanceof Error ? error.message : "图片上传失败，请重试。";
+    coverUploadMessage.value = message;
+    toast.error(message);
+  } finally {
+    coverUploading.value = false;
+    coverUploadStatus.value = "";
+  }
+}
 const activeCategories = computed(() => categories.value.filter((item) => item.status === "ACTIVE"));
 const categoryOptions = computed(() => {
   const active = activeCategories.value;

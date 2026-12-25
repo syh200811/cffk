@@ -9,7 +9,7 @@
                 <img :src="brandLogoUrl" alt="活着的小窝 Logo" width="40" height="40" decoding="async" class="aspect-square size-10 rounded-lg object-cover" />
                 <div class="grid flex-1 text-left leading-tight">
                   <span class="truncate text-sm font-semibold">活着的小窝</span>
-                  <span class="truncate text-xs">系统管理后台</span>
+                  <span class="truncate text-xs">店铺后台</span>
                 </div>
                 <ChevronsUpDownIcon class="ml-auto" />
               </SidebarMenuButton>
@@ -38,95 +38,42 @@
 
     <SidebarContent>
       <SidebarGroup>
-        <SidebarGroupLabel>管理</SidebarGroupLabel>
+        <SidebarGroupLabel>常用</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton as-child :is-active="isItemActive(adminNavigation.dashboard)">
-                <a :href="basePath + adminNavigation.dashboard.path"><LayoutDashboardIcon /><span>{{ adminNavigation.dashboard.title }}</span></a>
+            <SidebarMenuItem v-for="item in simpleItems" :key="item.path">
+              <SidebarMenuButton as-child :is-active="isItemActive(item)" class="min-h-11 text-base">
+                <a :href="basePath + item.path"><component :is="item.icon" /><span>{{ item.title }}</span></a>
               </SidebarMenuButton>
             </SidebarMenuItem>
 
             <SidebarMenuItem>
-              <Collapsible default-open class="group/collapsible">
+              <Collapsible :default-open="advancedActive" class="group/collapsible">
                 <CollapsibleTrigger as-child>
-                  <SidebarMenuButton :is-active="isGroupActive(adminNavigation.product)">
-                    <PackageIcon />
-                    <span>{{ adminNavigation.product.title }}</span>
+                  <SidebarMenuButton :is-active="advancedActive" class="min-h-11 text-base">
+                    <WrenchIcon />
+                    <span>高级设置</span>
                     <ChevronRightIcon class="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
-                  <SidebarMenuSub>
-                    <SidebarMenuSubItem v-for="item in adminNavigation.product.items" :key="item.title">
-                      <SidebarMenuSubButton as-child :is-active="isItemActive(item)">
-                        <a :href="basePath + item.path"><span>{{ item.title }}</span></a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  </SidebarMenuSub>
-                </CollapsibleContent>
-              </Collapsible>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem>
-              <Collapsible default-open class="group/collapsible">
-                <CollapsibleTrigger as-child>
-                  <SidebarMenuButton :is-active="isGroupActive(adminNavigation.suppliers)"><KeyRoundIcon /><span>{{ adminNavigation.suppliers.title }}</span><ChevronRightIcon class="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" /></SidebarMenuButton>
-                </CollapsibleTrigger>
-                <CollapsibleContent><SidebarMenuSub><SidebarMenuSubItem v-for="item in adminNavigation.suppliers.items" :key="item.title"><SidebarMenuSubButton as-child :is-active="isItemActive(item)"><a :href="basePath + item.path"><span>{{ item.title }}</span></a></SidebarMenuSubButton></SidebarMenuSubItem></SidebarMenuSub></CollapsibleContent>
-              </Collapsible>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem>
-              <SidebarMenuButton as-child :is-active="isItemActive(adminNavigation.orders)">
-                <a :href="basePath + adminNavigation.orders.path"><ClipboardListIcon /><span>{{ adminNavigation.orders.title }}</span></a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem>
-              <SidebarMenuButton as-child :is-active="isItemActive(adminNavigation.users)">
-                <a :href="basePath + adminNavigation.users.path"><UsersIcon /><span>{{ adminNavigation.users.title }}</span></a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem>
-              <Collapsible default-open class="group/collapsible">
-                <CollapsibleTrigger as-child>
-                  <SidebarMenuButton :is-active="isGroupActive(adminNavigation.push)">
-                    <BellIcon />
-                    <span>{{ adminNavigation.push.title }}</span>
-                    <ChevronRightIcon class="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                  </SidebarMenuButton>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <SidebarMenuSub>
-                    <SidebarMenuSubItem v-for="item in adminNavigation.push.items" :key="item.title">
-                      <SidebarMenuSubButton as-child :is-active="isItemActive(item)">
-                        <a :href="basePath + item.path"><span>{{ item.title }}</span></a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  </SidebarMenuSub>
-                </CollapsibleContent>
-              </Collapsible>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem>
-              <Collapsible default-open class="group/collapsible">
-                <CollapsibleTrigger as-child>
-                  <SidebarMenuButton :is-active="isGroupActive(adminNavigation.system)">
-                    <SettingsIcon />
-                    <span>{{ adminNavigation.system.title }}</span>
-                    <ChevronRightIcon class="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                  </SidebarMenuButton>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <SidebarMenuSub>
-                    <SidebarMenuSubItem v-for="item in adminNavigation.system.items" :key="item.title">
-                      <SidebarMenuSubButton as-child :is-active="isItemActive(item)">
-                        <a :href="basePath + item.path"><span>{{ item.title }}</span></a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  </SidebarMenuSub>
+                  <template v-for="group in adminAdvancedNavigation" :key="group.title">
+                    <p class="px-3 pb-1 pt-3 text-xs font-medium text-muted-foreground">{{ group.title }}</p>
+                    <SidebarMenuSub>
+                      <SidebarMenuSubItem v-for="item in group.items" :key="item.title">
+                        <SidebarMenuSubButton as-child :is-active="isItemActive(item)">
+                          <a :href="basePath + item.path"><span>{{ item.title }}</span></a>
+                        </SidebarMenuSubButton>
+                        <SidebarMenuSub v-if="isNavigationModule(item)">
+                          <SidebarMenuSubItem v-for="child in item.items" :key="child.title">
+                            <SidebarMenuSubButton as-child :is-active="isItemActive(child)">
+                              <a :href="basePath + child.path"><span>{{ child.title }}</span></a>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        </SidebarMenuSub>
+                      </SidebarMenuSubItem>
+                    </SidebarMenuSub>
+                  </template>
                 </CollapsibleContent>
               </Collapsible>
             </SidebarMenuItem>
@@ -178,8 +125,8 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
-import { adminNavigation, adminPages, isAdminNavigationItemActive, type AdminNavigationGroup, type AdminNavigationItem } from "@/lib/admin-navigation";
-import { BellIcon, ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, ClipboardListIcon, ExternalLinkIcon, InfoIcon, KeyRoundIcon, LayoutDashboardIcon, LogOutIcon, PackageIcon, SettingsIcon, UserRoundCogIcon, UsersIcon } from "@lucide/vue";
+import { adminAdvancedNavigation, adminPages, adminSimpleNavigation, isAdminNavigationItemActive, isNavigationModule, type AdminNavigationItem } from "@/lib/admin-navigation";
+import { ChevronRightIcon, ChevronUpIcon, ChevronsUpDownIcon, ClipboardListIcon, ExternalLinkIcon, HomeIcon, InfoIcon, LogOutIcon, PackageIcon, PlusCircleIcon, SettingsIcon, UserRoundCogIcon, WrenchIcon } from "@lucide/vue";
 import { LOGO_CAT_URL as logoUrl } from "@/lib/brand-assets";
 import { navigate } from "vike/client/router";
 import { computed, ref } from "vue";
@@ -230,13 +177,19 @@ function compareVersions(current: string, latest: string) {
 }
 
 function isItemActive(item: AdminNavigationItem) {
+  // "我的商品" and "上架商品" share a path prefix; highlight only one.
+  if (item.path === "/catalog/products" && pageContext.urlPathname === `${basePath.value}/catalog/products/new`) return false;
   return isAdminNavigationItemActive(pageContext.urlPathname, basePath.value, item);
 }
 
 
-function isGroupActive(group: AdminNavigationGroup) {
-  return group.items.some((item) => isItemActive(item));
-}
+const simpleIcons = [HomeIcon, ClipboardListIcon, PackageIcon, PlusCircleIcon, SettingsIcon];
+const simpleItems = adminSimpleNavigation.map((item, index) => ({ ...item, icon: simpleIcons[index]! }));
+const advancedActive = computed(() =>
+  adminAdvancedNavigation.some((group) =>
+    group.items.some((item) => isItemActive(item) || (isNavigationModule(item) && item.items.some((child) => isItemActive(child)))),
+  ),
+);
 
 async function onSignOut() {
   await authClient.signOut();

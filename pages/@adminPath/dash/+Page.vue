@@ -2,98 +2,129 @@
   <section class="flex w-full flex-col gap-6">
     <AdminPageHeader />
 
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <Card v-for="metric in metrics" :key="metric.label" class="gap-0">
-        <CardHeader class="pb-0">
-          <CardDescription>{{ metric.label }}</CardDescription>
-          <CardTitle class="text-2xl font-semibold tabular-nums">{{ metric.value }}</CardTitle>
-        </CardHeader>
-        <CardFooter class="pt-1.5 text-sm text-muted-foreground">{{ metric.description }}</CardFooter>
-      </Card>
+    <p class="text-xl font-semibold sm:text-2xl">
+      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认订单 {{ data.metrics.pendingConfirmOrders }} 单
+    </p>
+
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <a
+        v-for="action in quickActions"
+        :key="action.label"
+        :href="action.href"
+        class="relative flex min-h-28 flex-col justify-center gap-1 rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-muted/50"
+      >
+        <component :is="action.icon" class="size-7 text-primary" />
+        <span class="text-lg font-semibold">{{ action.label }}</span>
+        <span class="text-sm text-muted-foreground">{{ action.hint }}</span>
+        <span
+          v-if="action.badge"
+          class="absolute right-3 top-3 flex min-w-7 items-center justify-center rounded-full bg-destructive px-2 py-0.5 text-sm font-semibold text-white"
+        >{{ action.badge }}</span>
+      </a>
     </div>
 
-    <Card>
-      <CardHeader class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div class="space-y-1.5">
-          <CardTitle>订单趋势</CardTitle>
-          <CardDescription>按店铺时区统计新建与已支付订单。</CardDescription>
+    <details class="group rounded-xl border bg-card">
+      <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-base font-medium [&::-webkit-details-marker]:hidden">
+        详细数据
+        <ChevronDownIcon class="size-5 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div class="flex flex-col gap-6 border-t p-4">
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <Card v-for="metric in metrics" :key="metric.label" class="gap-0">
+            <CardHeader class="pb-0">
+              <CardDescription>{{ metric.label }}</CardDescription>
+              <CardTitle class="text-2xl font-semibold tabular-nums">{{ metric.value }}</CardTitle>
+            </CardHeader>
+            <CardFooter class="pt-1.5 text-sm text-muted-foreground">{{ metric.description }}</CardFooter>
+          </Card>
         </div>
-        <ButtonGroup aria-label="选择统计周期">
-          <Button
-            v-for="option in rangeOptions"
-            :key="option.days"
-            size="sm"
-            :variant="selectedRange === option.days ? 'secondary' : 'outline'"
-            :aria-pressed="selectedRange === option.days"
-            @click="selectedRange = option.days"
-          >
-            {{ option.label }}
-          </Button>
-        </ButtonGroup>
-      </CardHeader>
-      <CardContent>
-        <ChartContainer :config="chartConfig" class="h-80 min-h-65 w-full sm:h-95">
-          <VisXYContainer :data="visibleTrend" :margin="{ left: 8, right: 8, top: 12, bottom: 8 }">
-            <VisArea
-              :x="xAccessor"
-              :y="createdOrdersAccessor"
-              :color="chartConfig.createdOrders.color"
-              :opacity="0.18"
-              :line="true"
-              :line-color="chartConfig.createdOrders.color"
-              :line-width="2"
-              curve-type="monotoneX"
-            />
-            <VisArea
-              :x="xAccessor"
-              :y="paidOrdersAccessor"
-              :color="chartConfig.paidOrders.color"
-              :opacity="0.15"
-              :line="true"
-              :line-color="chartConfig.paidOrders.color"
-              :line-width="2"
-              curve-type="monotoneX"
-            />
-            <VisAxis
-              type="x"
-              :x="xAccessor"
-              :tick-format="formatAxisDate"
-              :num-ticks="axisTickCount"
-              :tick-line="false"
-              :domain-line="false"
-              :tick-text-hide-overlapping="true"
-            />
-            <VisAxis
-              type="y"
-              :y="createdOrdersAccessor"
-              :tick-format="formatOrderCount"
-              :num-ticks="5"
-              :tick-line="false"
-              :domain-line="false"
-            />
-            <ChartTooltip />
-            <ChartCrosshair
-              :x="xAccessor"
-              :y="[createdOrdersAccessor, paidOrdersAccessor]"
-              :color="crosshairColors"
-              :template="tooltipTemplate"
-            />
-          </VisXYContainer>
-        </ChartContainer>
-        <div class="mt-3 flex items-center justify-center gap-5 text-sm text-muted-foreground">
-          <div v-for="(item, key) in chartConfig" :key="key" class="flex items-center gap-2">
-            <span class="size-2.5 rounded-full" :style="{ backgroundColor: item.color }" />
-            {{ item.label }}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+
+        <Card>
+          <CardHeader class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div class="space-y-1.5">
+              <CardTitle>订单趋势</CardTitle>
+              <CardDescription>按店铺时区统计新建与已支付订单。</CardDescription>
+            </div>
+            <ButtonGroup aria-label="选择统计周期">
+              <Button
+                v-for="option in rangeOptions"
+                :key="option.days"
+                size="sm"
+                :variant="selectedRange === option.days ? 'secondary' : 'outline'"
+                :aria-pressed="selectedRange === option.days"
+                @click="selectedRange = option.days"
+              >
+                {{ option.label }}
+              </Button>
+            </ButtonGroup>
+          </CardHeader>
+          <CardContent>
+            <ChartContainer :config="chartConfig" class="h-80 min-h-65 w-full sm:h-95">
+              <VisXYContainer :data="visibleTrend" :margin="{ left: 8, right: 8, top: 12, bottom: 8 }">
+                <VisArea
+                  :x="xAccessor"
+                  :y="createdOrdersAccessor"
+                  :color="chartConfig.createdOrders.color"
+                  :opacity="0.18"
+                  :line="true"
+                  :line-color="chartConfig.createdOrders.color"
+                  :line-width="2"
+                  curve-type="monotoneX"
+                />
+                <VisArea
+                  :x="xAccessor"
+                  :y="paidOrdersAccessor"
+                  :color="chartConfig.paidOrders.color"
+                  :opacity="0.15"
+                  :line="true"
+                  :line-color="chartConfig.paidOrders.color"
+                  :line-width="2"
+                  curve-type="monotoneX"
+                />
+                <VisAxis
+                  type="x"
+                  :x="xAccessor"
+                  :tick-format="formatAxisDate"
+                  :num-ticks="axisTickCount"
+                  :tick-line="false"
+                  :domain-line="false"
+                  :tick-text-hide-overlapping="true"
+                />
+                <VisAxis
+                  type="y"
+                  :y="createdOrdersAccessor"
+                  :tick-format="formatOrderCount"
+                  :num-ticks="5"
+                  :tick-line="false"
+                  :domain-line="false"
+                />
+                <ChartTooltip />
+                <ChartCrosshair
+                  :x="xAccessor"
+                  :y="[createdOrdersAccessor, paidOrdersAccessor]"
+                  :color="crosshairColors"
+                  :template="tooltipTemplate"
+                />
+              </VisXYContainer>
+            </ChartContainer>
+            <div class="mt-3 flex items-center justify-center gap-5 text-sm text-muted-foreground">
+              <div v-for="(item, key) in chartConfig" :key="key" class="flex items-center gap-2">
+                <span class="size-2.5 rounded-full" :style="{ backgroundColor: item.color }" />
+                {{ item.label }}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </details>
   </section>
 </template>
 
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 import { useData } from "vike-vue/useData";
+import { usePageContext } from "vike-vue/usePageContext";
+import { BadgeCheckIcon, ChevronDownIcon, PackageIcon, PlusCircleIcon, StoreIcon } from "@lucide/vue";
 import { VisArea, VisAxis, VisXYContainer } from "@unovis/vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
 import { Button } from "@/components/ui/button";
@@ -112,6 +143,14 @@ import { useSiteTimezone } from "@/lib/site-timezone";
 import type { Data } from "./+data.server";
 
 const data = useData<Data>();
+const pageContext = usePageContext();
+const basePath = `/${pageContext.routeParams.adminPath}`;
+const quickActions = computed(() => [
+  { label: "确认到账", hint: "买家付了钱，点这里发货", href: `${basePath}/orders?awaiting=1`, icon: BadgeCheckIcon, badge: data.metrics.pendingConfirmOrders },
+  { label: "上架商品", hint: "添加一个新商品", href: `${basePath}/catalog/products/new`, icon: PlusCircleIcon, badge: 0 },
+  { label: "我的商品", hint: "看商品、改价格库存", href: `${basePath}/catalog/products`, icon: PackageIcon, badge: 0 },
+  { label: "看商城", hint: "买家看到的样子", href: "/", icon: StoreIcon, badge: 0 },
+]);
 const timezone = useSiteTimezone();
 const selectedRange = ref<DashboardTrendRange>(30);
 const rangeOptions: Array<{ days: DashboardTrendRange; label: string }> = [
