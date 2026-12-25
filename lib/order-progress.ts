@@ -29,3 +29,11 @@ export function orderProgressStep(order: OrderProgressInput): 0 | 1 | 2 | 3 {
   if (order.buyerClaimedPaidAt) return 1;
   return 0;
 }
+
+/** Fingerprint of everything the buyer page renders; long-poll compares it. */
+export function orderVersion(order: OrderProgressInput): string {
+  const deliveries = (order.deliveries ?? []).join("\n");
+  let hash = 5381;
+  for (let i = 0; i < deliveries.length; i++) hash = ((hash << 5) + hash + deliveries.charCodeAt(i)) >>> 0;
+  return [order.status, order.paymentStatus, order.deliveryStatus, order.buyerClaimedPaidAt ? "claimed" : "", hash.toString(36)].join("|");
+}

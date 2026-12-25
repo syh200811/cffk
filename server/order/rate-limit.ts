@@ -4,8 +4,10 @@ export type OrderRequestAction = "QUERY" | "RESUME" | "RECOVERY" | "PREVIEW_DISC
 
 const WINDOW_MS = 60_000;
 const LIMITS = {
-  GUEST: { QUERY: 10, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5 },
-  ACCOUNT: { QUERY: 60, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20 },
+  // QUERY must cover 1s status polling on checkout/payment-result (60/min) plus
+  // manual refreshes; order lookup still requires orderNo + matching email/account.
+  GUEST: { QUERY: 180, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5 },
+  ACCOUNT: { QUERY: 240, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20 },
 } as const;
 
 function bytesToHex(bytes: Uint8Array) {

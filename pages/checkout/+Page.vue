@@ -84,7 +84,8 @@ import { getLocalOrderGroups } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
-import { onClaimOrderPaid, onQueryOrder, onResumeOrderPayment, type PublicOrder } from "@/server/order/public.telefunc";
+import { onClaimOrderPaid, onQueryOrder, onResumeOrderPayment, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
+import { startOrderLongPoll } from "@/lib/order-long-poll";
 import { usePageContext } from "vike-vue/usePageContext";
 
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user?: { id: string } | null };
@@ -102,7 +103,7 @@ const payableAmount = ref<number | null>(null);
 const error = ref<string | null>(null);
 const resuming = ref(false);
 const orderHref = computed(() => `${guestEmail.value ? "/order" : "/account/order"}${orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ""}`);
-let pollTimer: ReturnType<typeof setInterval> | undefined;
+let stopWatch: (() => void) | undefined;
 
 onMounted(() => {
   if (!orderNo) { error.value = messages.value.checkout.errors.missingOrderNumber; return; }
@@ -130,21 +131,30 @@ async function loadOrder() {
     if (shouldPollOrder(record)) startPolling();
   } catch (cause) { error.value = userErrorMessage(cause); }
 }
-function startPolling() { stopPolling(); if (document.visibilityState === "hidden") return; pollTimer = setInterval(() => { void refreshOrder(); }, 4000); }
+function startPolling() {
+  stopPolling();
+  if (document.visibilityState === "hidden" || !shouldPollOrder(order.value)) return;
+  stopWatch = startOrderLongPoll<PublicOrder>({
+    getOrder: () => order.value,
+    wait: (version) => runTelefunc(() => onWaitOrderChange({ ...queryInput(), version }), { notifyError: false }),
+    onOrder: (record) => applyOrder(record),
+  });
+}
 function onVisibilityChange() {
   if (document.visibilityState === "hidden") { stopPolling(); return; }
   if (shouldPollOrder(order.value)) { void refreshOrder(); startPolling(); }
 }
-function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined; } }
+function stopPolling() { stopWatch?.(); stopWatch = undefined; }
+function applyOrder(record: PublicOrder) {
+  order.value = record;
+  if (!shouldPollOrder(record)) stopPolling();
+  if (record.paymentStatus !== "UNPAID") { qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
+}
 async function refreshOrder() {
-  if (!shouldPollOrder(order.value)) return;
   try {
     const record = await runTelefunc(() => onQueryOrder(queryInput()), { notifyError: false });
-    if (!record) return;
-    order.value = record;
-    if (!shouldPollOrder(record)) stopPolling();
-    if (record.paymentStatus !== "UNPAID") { qrCode.value = ""; qrImage.value = ""; payableAmount.value = null; try { sessionStorage.removeItem(`payment-qr:${record.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${record.orderNo}`); sessionStorage.removeItem(`payment-notice:${record.orderNo}`); sessionStorage.removeItem(`payment-payable:${record.orderNo}`); } catch { /* Session storage is optional. */ } }
-  } catch { /* The next poll retries. */ }
+    if (record) applyOrder(record);
+  } catch { /* Long poll keeps watching. */ }
 }
 async function resumePayment() {
   if (!order.value || resuming.value) return;
@@ -167,7 +177,7 @@ async function claimPaid() {
   claiming.value = true;
   try {
     const result = await runTelefunc(() => onClaimOrderPaid(queryInput()), { notifyError: false });
-    order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt };
+    order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt }; startPolling();
   } catch (cause) { error.value = userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed); } finally { claiming.value = false; }
 }
 function isPerpayQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY"; }

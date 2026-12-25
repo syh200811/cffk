@@ -7,6 +7,7 @@ import { formatMinor, isCurrencyCode } from "@/lib/money";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { enforceOrderRequestRateLimit } from "@/server/order/rate-limit";
 import { claimOrderPaid } from "@/server/order/service";
+import { waitForOrderChange } from "@/server/order/long-poll";
 import { telefuncAction } from "@/server/telefunc-action";
 import { requireUser, type TelefuncContext } from "@/server/telefunc-context";
 
@@ -108,6 +109,29 @@ async function internalOnClaimOrderPaid(input: {
   return claimOrderPaid(context.env.DB, input.orderNo, userId, input.email);
 }
 
+async function internalOnWaitOrderChange(input: {
+  orderNo: string;
+  email?: string;
+  version: string;
+}) {
+  const context = getContext<TelefuncContext>();
+  if (!context.env?.DB) appError("DATABASE_UNAVAILABLE");
+  const userId = context.user?.id ?? null;
+  // One rate-limit hit per long-poll hang (~3/min), not per internal DB check.
+  await enforceOrderRequestRateLimit(context.env.DB, {
+    action: "QUERY",
+    userId,
+    clientIp: context.clientIp,
+  });
+  return waitForOrderChange(context.env.DB, {
+    orderNo: input.orderNo,
+    userId,
+    email: input.email,
+    version: typeof input.version === "string" ? input.version.slice(0, 200) : "",
+  });
+}
+
+export const onWaitOrderChange = telefuncAction(internalOnWaitOrderChange);
 export const onListAccountOrders = telefuncAction(internalOnListAccountOrders);
 export const onClaimOrderPaid = telefuncAction(internalOnClaimOrderPaid);
 export const onResumeOrderPayment = telefuncAction(internalOnResumeOrderPayment);

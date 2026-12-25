@@ -53,7 +53,8 @@ import { getLocalOrderGroups } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
-import { onQueryOrder, type PublicOrder } from "@/server/order/public.telefunc";
+import { onQueryOrder, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
+import { startOrderLongPoll } from "@/lib/order-long-poll";
 import type { Data } from "./+data.server";
 
 type PublicUser = { id: string };
@@ -73,7 +74,7 @@ const message = computed(() => {
   if (!order.value && !refreshing.value) return messages.value.paymentResult.hints.confirming;
   return null;
 });
-let timer: ReturnType<typeof setInterval> | undefined;
+let stopWatch: (() => void) | undefined;
 
 onMounted(() => {
   if (!data.orderNo) return;
@@ -106,8 +107,15 @@ async function refreshOrder() {
   }
 }
 
-function startPolling() { if (timer || document.visibilityState === "hidden") return; timer = setInterval(() => { void refreshOrder(); }, 4000); }
-function stopPolling() { if (timer) { clearInterval(timer); timer = undefined; } }
+function startPolling() {
+  if (stopWatch || document.visibilityState === "hidden" || !shouldPollOrder(order.value)) return;
+  stopWatch = startOrderLongPoll<PublicOrder>({
+    getOrder: () => order.value,
+    wait: (version) => runTelefunc(() => onWaitOrderChange({ orderNo: data.orderNo, ...(email.value ? { email: email.value } : {}), version }), { notifyError: false }),
+    onOrder: (record) => { order.value = record; if (!shouldPollOrder(record)) stopPolling(); },
+  });
+}
+function stopPolling() { stopWatch?.(); stopWatch = undefined; }
 function onVisibilityChange() {
   if (document.visibilityState === "hidden") { stopPolling(); return; }
   if (shouldPollOrder(order.value)) { void refreshOrder(); startPolling(); }

@@ -258,7 +258,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 import AdminDataTable, { type AdminTableColumn } from "@/components/admin/AdminDataTable.vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
@@ -304,7 +304,7 @@ const searchParams = usePageContext().urlParsed.search;
 const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean; awaitingDelivery: boolean; todo: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: searchParams.awaiting === "1", awaitingDelivery: searchParams.delivery === "1", todo: searchParams.todo === "1" });
 function toggleFilter(key: "awaitingConfirmation" | "awaitingDelivery") { filters.todo = false; filters[key] = !filters[key]; if (filters[key]) filters[key === "awaitingConfirmation" ? "awaitingDelivery" : "awaitingConfirmation"] = false; resetAndLoad(); }
 const dateRange = computed({ get: () => ({ start: filters.startDate, end: filters.endDate }), set: (value: { start: string; end: string }) => { filters.startDate = value.start; filters.endDate = value.end; } });
-async function loadOrders() { loading.value = true; try { const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(filters.query ? { query: filters.query } : {}), ...(filters.status ? { status: filters.status } : {}), ...(filters.deliveryStatus ? { deliveryStatus: filters.deliveryStatus } : {}), ...(filters.startDate ? { startDate: filters.startDate } : {}), ...(filters.endDate ? { endDate: filters.endDate } : {}), ...(filters.awaitingConfirmation ? { awaitingConfirmation: true } : {}), ...(filters.awaitingDelivery ? { awaitingDelivery: true } : {}), ...(filters.todo ? { todo: true } : {}) }), { errorMessage: "读取订单失败，请稍后重试。" }); orders.value = result.orders; total.value = result.total; if (!filters.query && !filters.status && !filters.awaitingConfirmation && !filters.awaitingDelivery && !filters.todo) setAdminListCache("admin-orders", { orders: result.orders, total: result.total }); page.value = result.page; selectedIds.value = []; appliedFilters.value = { query: filters.query, status: filters.status, deliveryStatus: filters.deliveryStatus, startDate: filters.startDate, endDate: filters.endDate, awaitingConfirmation: filters.awaitingConfirmation, awaitingDelivery: filters.awaitingDelivery, todo: filters.todo }; } finally { loading.value = false; } }
+async function loadOrders(options: { silent?: boolean } = {}) { if (!options.silent) loading.value = true; try { const result = await runTelefunc(() => onGetAdminOrders({ page: page.value, pageSize: pageSize.value, ...(filters.query ? { query: filters.query } : {}), ...(filters.status ? { status: filters.status } : {}), ...(filters.deliveryStatus ? { deliveryStatus: filters.deliveryStatus } : {}), ...(filters.startDate ? { startDate: filters.startDate } : {}), ...(filters.endDate ? { endDate: filters.endDate } : {}), ...(filters.awaitingConfirmation ? { awaitingConfirmation: true } : {}), ...(filters.awaitingDelivery ? { awaitingDelivery: true } : {}), ...(filters.todo ? { todo: true } : {}) }), options.silent ? { notifyError: false } : { errorMessage: "读取订单失败，请稍后重试。" }); orders.value = result.orders; total.value = result.total; if (!filters.query && !filters.status && !filters.awaitingConfirmation && !filters.awaitingDelivery && !filters.todo) setAdminListCache("admin-orders", { orders: result.orders, total: result.total }); page.value = result.page; if (!options.silent) selectedIds.value = []; appliedFilters.value = { query: filters.query, status: filters.status, deliveryStatus: filters.deliveryStatus, startDate: filters.startDate, endDate: filters.endDate, awaitingConfirmation: filters.awaitingConfirmation, awaitingDelivery: filters.awaitingDelivery, todo: filters.todo }; } finally { if (!options.silent) loading.value = false; } }
 const detailCache = new Map<number, { value: Detail; at: number }>();
 const detailInFlight = new Map<number, Promise<Detail>>();
 function fetchDetail(orderId: number): Promise<Detail> {
@@ -413,5 +413,16 @@ function paymentChannelLabel(value: string) { return ({ web: "网页/H5", wap: "
 function deliveryTypeLabel(value: unknown) {
   return { CARD_AUTO: "自动卡密", FIXED_CARD: "固定内容", MANUAL: "手动发货", EXPRESS: "快递发货", SUPPLIER: "供应商履约" }[value as Order["deliveryType"]] ?? "-";
 }
-onMounted(loadOrders);
+let autoRefreshTimer: ReturnType<typeof setInterval> | undefined;
+function anyDialogOpen() { return detailOpen.value || deliveryOpen.value || replenishDialogOpen.value || actionDialogOpen.value; }
+onMounted(() => {
+  void loadOrders();
+  // New orders / claimed-paid show up on their own; silent = no spinner flicker,
+  // and never refresh under an open dialog (e.g. while typing delivery content).
+  autoRefreshTimer = setInterval(() => {
+    if (document.visibilityState === "hidden" || loading.value || anyDialogOpen()) return;
+    void loadOrders({ silent: true });
+  }, 3000);
+});
+onBeforeUnmount(() => { if (autoRefreshTimer) clearInterval(autoRefreshTimer); });
 </script>

@@ -13,13 +13,13 @@ import { createTestDatabase } from "../helpers/sqlite-d1.ts";
 
 describe("public order request rate limiting", () => {
   test("uses separate guest and account limits per action", () => {
-    assert.equal(orderRequestLimit("QUERY", false), 10);
+    assert.equal(orderRequestLimit("QUERY", false), 180);
     assert.equal(orderRequestLimit("RESUME", false), 3);
     assert.equal(orderRequestLimit("RECOVERY", false), 3);
     assert.equal(orderRequestLimit("PREVIEW_DISCOUNT", false), 20);
     assert.equal(orderRequestLimit("PREVIEW_DISCOUNT", true), 60);
     assert.equal(orderRequestLimit("CREATE_PAYMENT", false), 10);
-    assert.equal(orderRequestLimit("QUERY", true), 60);
+    assert.equal(orderRequestLimit("QUERY", true), 240);
     assert.equal(orderRequestLimit("RESUME", true), 10);
     assert.equal(orderRequestLimit("CREATE_PAYMENT", true), 30);
   });
