@@ -12,6 +12,10 @@ export const user = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     email: text("email").notNull().unique(),
+    // Better Auth username plugin. Null for email-registered accounts
+    // (including the admin); set for username + password buyer accounts.
+    username: text("username").unique(),
+    displayUsername: text("displayUsername"),
 
     emailVerified: integer("emailVerified", { mode: "boolean" }).notNull().default(false),
     emailChangeRequestedAt: integer("emailChangeRequestedAt", { mode: "timestamp_ms" }),

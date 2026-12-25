@@ -19,17 +19,10 @@
       <form novalidate @submit.prevent="submit">
         <CardContent>
           <FieldGroup>
-            <VeeField v-slot="{ componentField, errors }" name="name" :validate-on-input="true">
+            <VeeField v-slot="{ componentField, errors }" name="username" :validate-on-input="true">
               <Field :data-invalid="errors.length > 0">
-                <FieldLabel for="signup-name">{{ messages.auth.signup.name }}</FieldLabel>
-                <Input id="signup-name" v-bind="componentField" autocomplete="name" :aria-invalid="errors.length > 0" />
-                <FieldError v-if="errors.length" :errors="errors" />
-              </Field>
-            </VeeField>
-            <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true">
-              <Field :data-invalid="errors.length > 0">
-                <FieldLabel for="signup-email">{{ messages.auth.signup.email }}</FieldLabel>
-                <Input id="signup-email" v-bind="componentField" type="email" autocomplete="email" :aria-invalid="errors.length > 0" />
+                <FieldLabel for="signup-username">{{ messages.auth.signup.username }}</FieldLabel>
+                <Input id="signup-username" v-bind="componentField" autocomplete="username" :aria-invalid="errors.length > 0" />
                 <FieldError v-if="errors.length" :errors="errors" />
               </Field>
             </VeeField>
@@ -78,6 +71,7 @@ import { authClient } from "@/lib/auth-client";
 import { classifyAuthError } from "@/lib/auth-error-messages";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { useTurnstile } from "@/lib/use-turnstile";
+import { isValidUsername, usernamePlaceholderEmail } from "@/lib/username-account";
 
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & {
   rootInitialized?: boolean;
@@ -96,18 +90,17 @@ const rootInitialized = Boolean(pageContext.rootInitialized);
 const registrationEnabled = pageContext.registrationEnabled === true;
 const schema = z.object({
 
-  name: z.string().trim().min(1, messages.value.auth.signup.nameRequired).max(100, messages.value.auth.signup.nameTooLong),
-  email: z.string().trim().email(messages.value.auth.signup.emailInvalid).max(320, messages.value.auth.signup.emailTooLong),
+  username: z.string().trim().refine(isValidUsername, messages.value.auth.signup.usernameInvalid),
   password: z.string().min(8, messages.value.auth.signup.passwordTooShort).max(128, messages.value.auth.signup.passwordTooLong),
   confirmPassword: z.string(),
 }).refine((values) => values.password === values.confirmPassword, { path: ["confirmPassword"], message: messages.value.auth.signup.passwordsMismatch });
 
 const { handleSubmit, isSubmitting } = useForm({
   validationSchema: toTypedSchema(schema),
-  initialValues: { name: "", email: "", password: "", confirmPassword: "" },
+  initialValues: { username: "", password: "", confirmPassword: "" },
 });
 
-const submit = handleSubmit(async ({ confirmPassword: _confirmPassword, ...input }) => {
+const submit = handleSubmit(async ({ confirmPassword: _confirmPassword, username, password }) => {
   if (!rootInitialized || !registrationEnabled) return;
   if (turnstileSiteKey.value && !turnstileToken.value) {
     toast.error(messages.value.auth.signup.captchaRequired);
@@ -115,7 +108,11 @@ const submit = handleSubmit(async ({ confirmPassword: _confirmPassword, ...input
   }
   try {
     const result = await authClient.signUp.email({
-      ...input,
+      name: username,
+      username,
+      // Internal placeholder only; never shown, no mail is sent to it.
+      email: usernamePlaceholderEmail(username),
+      password,
       rememberMe: false,
       ...(turnstileToken.value ? { fetchOptions: { headers: turnstileHeaders() } } : {}),
     });
@@ -127,15 +124,15 @@ const submit = handleSubmit(async ({ confirmPassword: _confirmPassword, ...input
         toast.error(messages.value.auth.signup.captchaFailed);
         return;
       }
-      if (code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" || code === "USER_ALREADY_EXISTS" || errorRecord.status === 422) {
-        toast.error(messages.value.auth.signup.emailAlreadyExists);
+      if (code === "USERNAME_IS_ALREADY_TAKEN" || code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" || code === "USER_ALREADY_EXISTS" || errorRecord.status === 422) {
+        toast.error(messages.value.auth.signup.usernameTaken);
         return;
       }
       toast.error(messages.value.auth.signup.failed);
       return;
     }
     toast.success(messages.value.auth.signup.submitted);
-    await navigate("/verify-email");
+    await navigate("/auth/continue");
   } catch {
     resetTurnstile();
     toast.error(messages.value.auth.signup.requestFailed);

@@ -28,7 +28,7 @@
           <form novalidate @submit.prevent="submit">
             <CardContent class="px-6 sm:px-8">
               <FieldGroup>
-                <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="login-email">{{ messages.auth.login.email }}</FieldLabel><Input id="login-email" v-bind="componentField" type="email" autocomplete="email" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
+                <VeeField v-slot="{ componentField, errors }" name="account" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="login-account">{{ messages.auth.login.account }}</FieldLabel><Input id="login-account" v-bind="componentField" type="text" autocomplete="username" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
                 <VeeField v-slot="{ componentField, errors }" name="password" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="login-password">{{ messages.auth.login.password }}</FieldLabel><Input id="login-password" v-bind="componentField" type="password" autocomplete="current-password" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
                 <VeeField v-slot="{ value, handleChange }" name="rememberMe">
                   <Field orientation="horizontal">
@@ -97,11 +97,11 @@ const loginErrorMessages = computed<Record<AuthErrorKind, string>>(() => ({
 
 const { handleSubmit, isSubmitting } = useForm({
   validationSchema: toTypedSchema(z.object({
-    email: z.string().trim().email(messages.value.auth.login.emailInvalid),
+    account: z.string().trim().min(1, messages.value.auth.login.accountRequired),
     password: z.string().min(1, messages.value.auth.login.passwordRequired),
     rememberMe: z.boolean().default(false),
   })),
-  initialValues: { email: "", password: "", rememberMe: false },
+  initialValues: { account: "", password: "", rememberMe: false },
 });
 
 const submit = handleSubmit(async (input) => {
@@ -111,12 +111,22 @@ const submit = handleSubmit(async (input) => {
       formError.value = messages.value.auth.login.captchaRequired;
       return;
     }
-    const result = await authClient.signIn.email({
-      email: input.email,
-      password: input.password,
-      rememberMe: Boolean(input.rememberMe),
-      ...(turnstileToken.value ? { fetchOptions: { headers: turnstileHeaders() } } : {}),
-    });
+    // Username accounts sign in with their account name; email-registered
+    // accounts (including the admin) keep signing in with their email.
+    const fetchOptions = turnstileToken.value ? { fetchOptions: { headers: turnstileHeaders() } } : {};
+    const result = input.account.includes("@")
+      ? await authClient.signIn.email({
+          email: input.account,
+          password: input.password,
+          rememberMe: Boolean(input.rememberMe),
+          ...fetchOptions,
+        })
+      : await authClient.signIn.username({
+          username: input.account,
+          password: input.password,
+          rememberMe: Boolean(input.rememberMe),
+          ...fetchOptions,
+        });
     if (result.error) {
       resetTurnstile();
       formError.value = loginErrorMessages.value[classifyAuthError(result.error)];

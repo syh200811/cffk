@@ -6,7 +6,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { eq, sql } from "drizzle-orm";
-import { captcha, twoFactor } from "better-auth/plugins";
+import { captcha, twoFactor, username } from "better-auth/plugins";
 import { getDrizzleDb } from "../database/drizzle";
 import { schema } from "../database/drizzle/schema";
 import { dispatchPush } from "./push/service";
@@ -16,6 +16,12 @@ import { requestEmailChange } from "./auth/email-change";
 import { AUTH_SESSION_CONFIG, clearStaleDontRememberOnSignIn } from "./auth/session-policy";
 import { allowUnverifiedVerificationEmail, recordPendingUnverifiedEmailChange } from "./auth/verification-rate-limit";
 import { getSiteSettings } from "./site/public-settings";
+import {
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+  isValidUsername,
+  isUsernamePlaceholderEmail,
+} from "@/lib/username-account";
 
 const APP_NAME = "CFFK 发卡";
 const VERIFIED_ONLY_AUTH_PATHS = new Set([
@@ -113,6 +119,8 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
       requireEmailVerification: false,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
+        // Username accounts have a placeholder email; never send mail to it.
+        if (isUsernamePlaceholderEmail(user.email)) return;
         await deliverAuthEmail("PASSWORD_RESET", user.email, url);
       },
     },
@@ -122,6 +130,7 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }, request) => {
         if (request?.headers.get("x-cffk-admin-create-user") === "1") return;
+        if (isUsernamePlaceholderEmail(user.email)) return;
         await deliverAuthEmail("EMAIL_VERIFICATION", user.email, url);
       },
       afterEmailVerification: async (user) => {
@@ -137,6 +146,18 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
     // response to enumerate disabled accounts. Better Auth has already returned
     // the same generic error for unknown emails and wrong passwords by then.
     databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            // Username + password accounts cannot verify a placeholder
+            // email, so mark them verified at creation; otherwise
+            // verified-only paths (change password, 2FA) would be dead ends.
+            if (isUsernamePlaceholderEmail(user.email)) {
+              return { data: { ...user, emailVerified: true } };
+            }
+          },
+        },
+      },
       session: {
         create: {
           before: async (session) => {
@@ -253,7 +274,12 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
     appName: APP_NAME,
     plugins: [
       twoFactor({ issuer: "CFFK 发卡" }),
-      ...(turnstile.enabled ? [captcha({ provider: "cloudflare-turnstile", secretKey: turnstile.secretKey!, endpoints: ["/sign-in/email", "/sign-up/email", "/request-password-reset"] })] : []),
+      username({
+        minUsernameLength: USERNAME_MIN_LENGTH,
+        maxUsernameLength: USERNAME_MAX_LENGTH,
+        usernameValidator: isValidUsername,
+      }),
+      ...(turnstile.enabled ? [captcha({ provider: "cloudflare-turnstile", secretKey: turnstile.secretKey!, endpoints: ["/sign-in/email", "/sign-in/username", "/sign-up/email", "/request-password-reset"] })] : []),
     ],
   };
 }

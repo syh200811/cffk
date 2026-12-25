@@ -78,6 +78,13 @@
       "when": 1798141431330,
       "tag": "0010_aspiring_red_ghost",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798182058785,
+      "tag": "0011_violet_king_cobra",
+      "breakpoints": true
     }
   ]
 }

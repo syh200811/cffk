@@ -21,9 +21,9 @@
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="truncate text-base font-semibold tracking-normal">{{ user.name || messages.account.profile.nameUnset }}</h2>
-              <Badge :variant="user.emailVerified ? 'secondary' : 'outline'">{{ user.emailVerified ? messages.account.email.verified : messages.account.email.unverified }}</Badge>
+              <Badge v-if="!isUsernameAccount" :variant="user.emailVerified ? 'secondary' : 'outline'">{{ user.emailVerified ? messages.account.email.verified : messages.account.email.unverified }}</Badge>
             </div>
-            <p class="mt-0.5 truncate text-sm text-muted-foreground">{{ user.email || messages.account.email.unset }}</p>
+            <p class="mt-0.5 truncate text-sm text-muted-foreground">{{ isUsernameAccount ? `@${user.username}` : user.email || messages.account.email.unset }}</p>
           </div>
         </div>
 
@@ -48,9 +48,9 @@
           </div>
         </VeeForm>
 
-        <Separator />
+        <Separator v-if="!isUsernameAccount" />
 
-        <VeeForm class="flex flex-col gap-4 px-6 py-6" :validation-schema="toTypedSchema(emailSchema)" :initial-values="emailInitialValues" novalidate @submit="submitEmailChange">
+        <VeeForm v-if="!isUsernameAccount" class="flex flex-col gap-4 px-6 py-6" :validation-schema="toTypedSchema(emailSchema)" :initial-values="emailInitialValues" novalidate @submit="submitEmailChange">
           <div class="flex flex-col gap-1">
             <h3 class="text-base font-semibold tracking-normal">{{ messages.account.email.title }}</h3>
             <p class="text-sm text-muted-foreground">{{ messages.account.email.description }}</p>
@@ -201,6 +201,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { authClient } from "@/lib/auth-client";
+import { isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { classifyAuthError } from "@/lib/auth-error-messages";
 import { runTelefunc } from "@/lib/telefunc-client";
 import { useTurnstile } from "@/lib/use-turnstile";
@@ -249,7 +250,7 @@ type ProfileForm = z.infer<typeof profileSchema>;
 type EmailForm = z.infer<typeof emailSchema>;
 type AddressForm = z.infer<typeof addressSchema>;
 type Address = Awaited<ReturnType<typeof onListAddresses>>[number];
-type PublicUser = { id: string; name?: string | null; email?: string | null; emailVerified?: boolean | null };
+type PublicUser = { id: string; name?: string | null; email?: string | null; emailVerified?: boolean | null; username?: string | null };
 
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user: PublicUser };
 const user = pageContext.user;
@@ -262,6 +263,7 @@ const busyId = ref<number | null>(null);
 const deleteOpen = ref(false);
 const deletingAddress = ref<Address | null>(null);
 const deleting = ref(false);
+const isUsernameAccount = computed(() => Boolean(user.username) || isUsernamePlaceholderEmail(user.email ?? ""));
 const avatarText = computed(() => (user.name?.trim() || user.email?.trim() || messages.value.account.avatarFallback).slice(0, 1).toUpperCase());
 
 const savingProfile = ref(false);
