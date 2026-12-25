@@ -1,6 +1,7 @@
 import { reportUnexpectedServerError } from "./error-handling";
 import { retryDuePushes } from "./push/service";
 import { closeExpiredPendingOrders, processPendingAutomaticDeliveries } from "./order/service";
+import { pruneExpiredOrders } from "./order/delete";
 import { pruneGuestOrderRecoveryChallenges } from "./order/recovery-service";
 import { processOrderEvents } from "./email/order-events";
 import { recordScheduledMaintenanceFailure } from "./scheduled-task-log";
@@ -46,6 +47,7 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
   let recoveryChallengeCleanup: number | null = null;
   let rateLimitCleanup: number | null = null;
   let unverifiedUserCleanup: { deletedUsers: number; deletedVerifications: number } | null = null;
+  let orderRetentionCleanup: number | null = null;
   let automaticDelivery: Awaited<ReturnType<typeof processPendingAutomaticDeliveries>> | null = null;
   let orderEvents: Awaited<ReturnType<typeof processOrderEvents>> | null = null;
   let pushRetry: Awaited<ReturnType<typeof retryDuePushes>> | null = null;
@@ -108,6 +110,20 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
       failedTasks += 1;
       failures.push(`未验证用户清理: ${errorMessage(cause)}`);
       reportUnexpectedServerError("scheduled-unverified-user-cleanup", cause);
+    }
+  }
+
+  // Order retention: orders older than 30 days are permanently deleted
+  // (merchant's choice). Runs every 6 hours on the minute-0 tick, not on
+  // every maintenance pass, so the cutoff scan stays rare.
+  if (runFiveMinuteMaintenance && now.getUTCMinutes() === 0 && now.getUTCHours() % 6 === 0) {
+    attemptedTasks += 1;
+    try {
+      orderRetentionCleanup = await pruneExpiredOrders(database, now);
+    } catch (cause) {
+      failedTasks += 1;
+      failures.push(`订单30天清理: ${errorMessage(cause)}`);
+      reportUnexpectedServerError("scheduled-order-retention-cleanup", cause);
     }
   }
 
@@ -187,7 +203,7 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
     }
   }
 
-  return { runFiveMinuteMaintenance, reconciliation, orderCleanup, automaticDelivery, supplierOrders, supplierMaintenance, orderEvents, pushRetry, recoveryChallengeCleanup, rateLimitCleanup, unverifiedUserCleanup };
+  return { runFiveMinuteMaintenance, reconciliation, orderCleanup, automaticDelivery, supplierOrders, supplierMaintenance, orderEvents, pushRetry, recoveryChallengeCleanup, rateLimitCleanup, unverifiedUserCleanup, orderRetentionCleanup };
 }
 
 function errorMessage(cause: unknown) {

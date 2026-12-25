@@ -13,6 +13,7 @@
           <Card>
             <CardHeader class="pb-3">
               <CardDescription class="text-sm">{{ messages.guestOrders.lookup.description }}</CardDescription>
+              <p class="mt-1 text-xs text-muted-foreground">{{ messages.guestOrders.retentionNote }}</p>
             </CardHeader>
             <form novalidate @submit.prevent="submitQuery">
               <CardContent>

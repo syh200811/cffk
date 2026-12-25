@@ -29,6 +29,7 @@
               <p class="text-muted-foreground">{{ messages.paymentResult.pendingDelivery }}</p>
               <p class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepPending }}</p>
             </template>
+            <p class="text-xs text-muted-foreground">{{ messages.guestOrders.retentionNote }}</p>
             <p v-if="connectionLost" class="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{{ messages.common.connectionLost }}</p>
           </template>
         </CardContent>

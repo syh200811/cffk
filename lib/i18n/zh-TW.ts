@@ -478,6 +478,7 @@ export default {
   guestOrders: {
     title: "訂單中心",
     description: "填 6 位訂單碼就能查，登入沒登入都行；也可以用完整訂單號碼查。",
+    retentionNote: "訂單保存 30 天，請及時保存發貨內容。",
     lookup: { title: "查詢訂單", description: "填付款頁上那 6 位訂單碼就能查，不用登入。", hint: "小提示：6 位訂單碼就是付款備註裡填的那個碼。也可以填完整訂單號碼查。查到訂單後，發貨內容就在詳情裡。", orderNumber: "6 位訂單碼", placeholder: "例如 123456", email: "下單電子郵件（不用填）", failed: "查詢失敗", loading: "查詢中...", notFound: "沒查到這個訂單，檢查一下訂單碼填對沒有。", emailRequired: "請填下單時用的電子郵件再查。" },
     recovery: { title: "用電子郵件找回訂單", description: "填下單時用的電子郵件，收驗證碼驗證後，這個電子郵件買過的訂單會找回並顯示在右邊列表裡。", email: "下單電子郵件", code: "6 位驗證碼", changeEmail: "更換電子郵件", sendCode: "傳送驗證碼", resendAfter: "{seconds} 秒後可重新傳送", verify: "驗證並找回", submitting: "處理中...", truncatedNote: "只找回最近 50 個訂單，更早的沒顯示。", codeSent: "如果這個電子郵件有訂單，驗證碼會寄到信箱裡，請看收件匣（也看看垃圾郵件）。", sendFailed: "驗證碼傳送失敗，請稍後再試。", storageFailed: "驗證通過了，但瀏覽器存不下找回的訂單，原來的列表沒動。", verifyFailed: "驗證碼不對或過期了，原來的列表沒動。", recovered: "已找回 {count} 個訂單。", truncated: "只找回最近 50 個訂單，更早的沒顯示。", captchaRequired: "請先完成人機驗證。", captchaFailed: "人機驗證未通過，請重新整理頁面後再試。", captchaLoadFailed: "人機驗證載入失敗，請重新整理頁面後再試。" },
     validation: { orderNumberRequired: "請輸入訂單號碼。", emailInvalid: "請輸入有效的下單電子郵件。", codeInvalid: "請輸入 6 位數字驗證碼。" },
