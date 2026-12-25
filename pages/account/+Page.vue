@@ -23,7 +23,7 @@
               <h2 class="truncate text-base font-semibold tracking-normal">{{ user.name || messages.account.profile.nameUnset }}</h2>
               <Badge v-if="!isUsernameAccount" :variant="user.emailVerified ? 'secondary' : 'outline'">{{ user.emailVerified ? messages.account.email.verified : messages.account.email.unverified }}</Badge>
             </div>
-            <p class="mt-0.5 truncate text-sm text-muted-foreground">{{ isUsernameAccount ? `@${user.username}` : user.email || messages.account.email.unset }}</p>
+            <p class="mt-0.5 truncate text-sm text-muted-foreground">{{ isUsernameAccount ? displayContactValue(user.username ? `@${user.username}` : user.email) : user.email || messages.account.email.unset }}</p>
           </div>
         </div>
 
@@ -201,7 +201,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { authClient } from "@/lib/auth-client";
-import { isUsernamePlaceholderEmail } from "@/lib/username-account";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { classifyAuthError } from "@/lib/auth-error-messages";
 import { runTelefunc } from "@/lib/telefunc-client";
 import { useTurnstile } from "@/lib/use-turnstile";
@@ -264,7 +264,7 @@ const deleteOpen = ref(false);
 const deletingAddress = ref<Address | null>(null);
 const deleting = ref(false);
 const isUsernameAccount = computed(() => Boolean(user.username) || isUsernamePlaceholderEmail(user.email ?? ""));
-const avatarText = computed(() => (user.name?.trim() || user.email?.trim() || messages.value.account.avatarFallback).slice(0, 1).toUpperCase());
+const avatarText = computed(() => (user.name?.trim() || user.username?.trim() || displayContactValue(user.email)?.replace(/^@/, "") || messages.value.account.avatarFallback).slice(0, 1).toUpperCase());
 
 const savingProfile = ref(false);
 const savingEmail = ref(false);

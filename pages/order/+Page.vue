@@ -34,7 +34,7 @@
                   <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true">
                     <Field :data-invalid="errors.length > 0">
                       <FieldLabel for="order-email">{{ messages.guestOrders.lookup.email }}</FieldLabel>
-                      <Input id="order-email" v-bind="componentField" type="email" autocomplete="email" :aria-invalid="errors.length > 0" />
+                      <Input id="order-email" v-bind="componentField" type="text" autocomplete="off" :aria-invalid="errors.length > 0" />
                       <FieldError v-if="errors.length" :errors="errors" />
                     </Field>
                   </VeeField>
@@ -133,7 +133,7 @@
               <p class="text-sm leading-6 text-muted-foreground">{{ messages.guestOrders.list.description }}</p>
             </CardHeader>
             <CardContent v-if="guestGroups.length" class="min-h-0 overflow-hidden p-0 lg:flex-1">
-              <OrderList :groups="guestGroups.map(group => ({ key: group.email, title: group.email, orders: group.orders }))" :on-select="(item, email) => openGuestOrder(email, item as LocalOrder)" :on-delete-group="requestClearGuestOrders" />
+              <OrderList :groups="guestGroups.map(group => ({ key: group.email, title: groupTitle(group.email), orders: group.orders }))" :on-select="(item, email) => openGuestOrder(email, item as LocalOrder)" :on-delete-group="requestClearGuestOrders" />
             </CardContent>
             <CardContent v-else class="grid min-h-64 place-items-center p-8 text-center lg:flex-1">
               <div class="max-w-sm">
@@ -159,7 +159,7 @@
     <Dialog :open="clearTarget !== undefined" @update:open="open => { if (!open) clearTarget = undefined; }">
       <DialogContent :close-label="messages.common.close">
         <DialogHeader>
-          <DialogTitle>{{ clearTarget ? t(messages.guestOrders.clear.titleOne, { email: clearTarget }) : messages.guestOrders.clear.titleAll }}</DialogTitle>
+          <DialogTitle>{{ clearTarget ? t(messages.guestOrders.clear.titleOne, { email: groupTitle(clearTarget) }) : messages.guestOrders.clear.titleAll }}</DialogTitle>
           <DialogDescription>{{ clearTarget ? messages.guestOrders.clear.descriptionOne : messages.guestOrders.clear.descriptionAll }}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -193,7 +193,8 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
-import { clearAllLocalOrders, deleteLocalOrdersForEmail, getLocalOrderGroups, replaceLocalOrdersForEmail, type LocalOrder } from "@/lib/local-orders";
+import { clearAllLocalOrders, deleteLocalOrdersForEmail, getLocalOrderGroups, guestOrderQueryEmail, GUEST_ORDER_GROUP_KEY, replaceLocalOrdersForEmail, type LocalOrder } from "@/lib/local-orders";
+import { displayContactValue } from "@/lib/username-account";
 import { cacheQrPayment } from "@/lib/payment-utils";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
@@ -253,7 +254,7 @@ const isFaceToFacePayment = computed(() => result.value?.paymentChannel === "fac
 const { handleSubmit, isSubmitting: querySubmitting, setFieldValue } = useForm({
   validationSchema: computed(() => toTypedSchema(z.object({
     orderNo: z.string().trim().min(1, messages.value.guestOrders.validation.orderNumberRequired),
-    email: z.string().trim().email(messages.value.guestOrders.validation.emailInvalid),
+    email: z.string().trim().max(320),
   }))),
   initialValues: { orderNo: "", email: "" },
 });
@@ -266,7 +267,8 @@ const recoverySchema = computed(() => toTypedSchema(z.object({
 })));
 
 const submitQuery = handleSubmit(async values => {
-  await queryOrder({ orderNo: values.orderNo.trim(), email: values.email.trim() });
+  const email = values.email.trim();
+  await queryOrder({ orderNo: values.orderNo.trim(), ...(email ? { email } : {}) });
 });
 
 function updateSidebarHeight() {
@@ -290,15 +292,11 @@ onMounted(() => {
   });
 
   if (!requestedOrderNo) return;
-  const email = findGuestEmail(requestedOrderNo);
-  if (email) {
-    setFieldValue("orderNo", requestedOrderNo);
-    setFieldValue("email", email);
-    void queryOrder({ orderNo: requestedOrderNo, email });
-  } else {
-    setFieldValue("orderNo", requestedOrderNo);
-    toast.info(messages.value.guestOrders.lookup.emailRequired);
-  }
+  const groupKey = findGuestEmail(requestedOrderNo);
+  const email = groupKey ? guestOrderQueryEmail(groupKey) : undefined;
+  setFieldValue("orderNo", requestedOrderNo);
+  if (email) setFieldValue("email", email);
+  void queryOrder({ orderNo: requestedOrderNo, ...(email ? { email } : {}) });
 });
 
 onUnmounted(() => {
@@ -316,10 +314,16 @@ function findGuestEmail(orderNo: string) {
   return guestGroups.value.find(group => group.orders.some(order => order.orderNo === orderNo))?.email;
 }
 
-function openGuestOrder(email: string, item: LocalOrder) {
+function groupTitle(groupKey: string) {
+  if (groupKey === GUEST_ORDER_GROUP_KEY) return messages.value.guestOrders.list.localGroup;
+  return displayContactValue(groupKey) ?? groupKey;
+}
+
+function openGuestOrder(groupKey: string, item: LocalOrder) {
+  const email = guestOrderQueryEmail(groupKey);
   setFieldValue("orderNo", item.orderNo);
-  setFieldValue("email", email);
-  void queryOrder({ orderNo: item.orderNo, email });
+  setFieldValue("email", email ?? "");
+  void queryOrder({ orderNo: item.orderNo, ...(email ? { email } : {}) });
 }
 
 

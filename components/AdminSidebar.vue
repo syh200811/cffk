@@ -115,6 +115,7 @@
 
 <script lang="ts" setup>
 import { CollapsibleContent, CollapsibleRoot as Collapsible, CollapsibleTrigger } from "reka-ui";
+import { displayContactValue } from "@/lib/username-account";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
@@ -136,8 +137,8 @@ const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { si
 const brandLogoUrl = computed(() => pageContext.site?.logo || pageContext.site?.logoIcon || logoUrl);
 const basePath = computed(() => `/${pageContext.routeParams.adminPath}`);
 const currentUser = computed(() => pageContext.user ?? null);
-const currentUserName = computed(() => currentUser.value?.name?.trim() || currentUser.value?.email || "管理员");
-const currentUserEmail = computed(() => currentUser.value?.email || "当前登录账号");
+const currentUserName = computed(() => currentUser.value?.name?.trim() || displayContactValue(currentUser.value?.email) || "管理员");
+const currentUserEmail = computed(() => displayContactValue(currentUser.value?.email) || "当前登录账号");
 const userInitials = computed(() => currentUserName.value.slice(0, 2).toUpperCase());
 // eslint-disable-next-line no-undef
 const appVersion = __APP_VERSION__;

@@ -1,4 +1,5 @@
 import { and, eq, lte, sql } from "drizzle-orm";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { createDrizzleDb } from "@/database/drizzle";
 import { adminBootstrap, emailTemplate, order, orderDelivery, pushChannelConfig, pushLog, pushPolicy, pushRetry, siteSetting, user } from "@/database/drizzle/schema";
 import { parseEmailTemplateConfig } from "@/lib/config-schemas";
@@ -76,7 +77,7 @@ async function recipients(database: D1Database, input: PushDispatchInput): Promi
   }
   if (!input.orderId) return [];
   const [record] = await createDrizzleDb(database).select({ contactType: order.contactType, contactValue: order.contactValue }).from(order).where(eq(order.id, input.orderId)).limit(1);
-  return record?.contactType === "EMAIL" && isEmail(record.contactValue) ? [{ type: "CUSTOMER", address: record.contactValue!.trim() }] : [];
+  return record?.contactType === "EMAIL" && isEmail(record.contactValue) && !isUsernamePlaceholderEmail(record.contactValue!) ? [{ type: "CUSTOMER", address: record.contactValue!.trim() }] : [];
 }
 
 function idempotencyKey(input: PushDispatchInput, channel: PushChannel, recipient: string) {
@@ -494,6 +495,6 @@ export async function orderPushVariables(database: D1Database, orderId: number) 
   const formattedAmount = formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY", "zh-CN");
   return {
     locale,
-    variables: { siteName: settings?.siteName || "CFFK", orderNo: record.orderNo, contactEmail: record.contactEmail || notProvided, productName: record.productName, skuName: record.skuName?.trim() || none, quantity: record.quantity, amount: locale === "zh-CN" ? formattedAmount : `${formattedAmount} ${isCurrencyCode(record.currency) ? record.currency : "CNY"}`, buyerNote: record.buyerNote || none, customFields: formatCustomFieldsText(parseCustomFieldSnapshot(record.customFieldsJson), none, locale), deliveryItems: deliveryItemsFromSnapshots(deliveries.flatMap((item) => item.contentSnapshot ? [item.contentSnapshot] : [])), queryUrl: orderQueryUrl(settings?.siteUrl, record.orderNo, record.ownerUserId), footerText: localizeContentText(settings?.footerText, siteTranslations, locale, "footerText") || "", supportContact: localizeContentText(settings?.supportContact, siteTranslations, locale, "supportContact") || "" },
+    variables: { siteName: settings?.siteName || "CFFK", orderNo: record.orderNo, contactEmail: displayContactValue(record.contactEmail) || notProvided, productName: record.productName, skuName: record.skuName?.trim() || none, quantity: record.quantity, amount: locale === "zh-CN" ? formattedAmount : `${formattedAmount} ${isCurrencyCode(record.currency) ? record.currency : "CNY"}`, buyerNote: record.buyerNote || none, customFields: formatCustomFieldsText(parseCustomFieldSnapshot(record.customFieldsJson), none, locale), deliveryItems: deliveryItemsFromSnapshots(deliveries.flatMap((item) => item.contentSnapshot ? [item.contentSnapshot] : [])), queryUrl: orderQueryUrl(settings?.siteUrl, record.orderNo, record.ownerUserId), footerText: localizeContentText(settings?.footerText, siteTranslations, locale, "footerText") || "", supportContact: localizeContentText(settings?.supportContact, siteTranslations, locale, "supportContact") || "" },
   };
 }

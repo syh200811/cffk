@@ -1,4 +1,7 @@
 const storageKey = "cffk-local-orders";
+
+/** Local group key for guest orders placed without any contact info. */
+export const GUEST_ORDER_GROUP_KEY = "guest";
 const maxOrdersPerEmail = 50;
 
 /** Non-sensitive order summary stored only in the buyer's current browser. */
@@ -32,10 +35,10 @@ export function getLocalOrdersByEmail(email: string): LocalOrder[] {
   return getLocalOrderGroups()[normalizedEmail] ?? [];
 }
 
-export function saveGuestOrder(email: string, order: LocalOrder): boolean {
-  const normalizedEmail = normalizeOrderEmail(email);
+export function saveGuestOrder(contact: string, order: LocalOrder): boolean {
+  const normalizedEmail = normalizeOrderEmail(contact) || GUEST_ORDER_GROUP_KEY;
   const safeOrder = toLocalOrder(order);
-  if (!normalizedEmail || !safeOrder) return false;
+  if (!safeOrder) return false;
 
   const state = readLocalOrderGroups();
   if (!state.readable) return false;
@@ -156,4 +159,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Query email for a local guest-order group: only real emails are sent to
+ * the server; nickname/guest groups query by full order number alone.
+ */
+export function guestOrderQueryEmail(groupKey: string): string | undefined {
+  const normalized = normalizeOrderEmail(groupKey);
+  if (!normalized || normalized === GUEST_ORDER_GROUP_KEY) return undefined;
+  if (normalized.endsWith("@account.local")) return undefined;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) ? normalized : undefined;
 }

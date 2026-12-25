@@ -1,14 +1,13 @@
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { getContext } from "telefunc";
 import { createDrizzleDb } from "@/database/drizzle";
 import { card, order, productSku, productV2 } from "@/database/drizzle/schema";
 import { appError } from "@/lib/app-error";
 import { isCurrencyCode } from "@/lib/money";
-import { normalizeOrderEmail } from "@/lib/local-orders";
 import { isStorefrontLocale, type StorefrontLocale } from "@/lib/i18n/locale";
 import { reportUnexpectedServerError } from "@/server/error-handling";
 import { enqueueOrderEvent } from "@/server/email/order-events";
-import { createOrder, closePendingOrder, confirmOrderPayment, type CreateOrderInput } from "@/server/order/service";
+import { createOrder, closePendingOrder, confirmOrderPayment, orderAccessCondition, type CreateOrderInput } from "@/server/order/service";
 import { getEnabledPaymentProvider, getEnabledPaymentProviderById, getLegacyPaymentProvider } from "./config";
 import { isPaymentProviderAllowedForProduct, parseProductPaymentProviderIds } from "@/lib/product-payment-channels";
 import { getSiteSettings } from "@/server/site/public-settings";
@@ -65,15 +64,7 @@ function paymentReturnUrl(value: unknown, orderNo: string) {
 }
 
 function orderAccess(ownerUserId: string | null, email?: string) {
-  const normalizedEmail = normalizeOrderEmail(email ?? "");
-  if (normalizedEmail) {
-    return and(
-      isNull(order.ownerUserId),
-      eq(order.contactType, "EMAIL"),
-      eq(order.contactEmailNormalized, normalizedEmail),
-    );
-  }
-  return ownerUserId ? eq(order.ownerUserId, ownerUserId) : null;
+  return orderAccessCondition(ownerUserId, email);
 }
 
 export class PaymentFlowService {
@@ -133,7 +124,7 @@ export class PaymentFlowService {
 
   async resume(orderNo: string, ownerUserId: string | null, email?: string, locale?: StorefrontLocale, clientIp?: string | null): Promise<PaymentCreateResult> {
     const access = orderAccess(ownerUserId, email);
-    if (!orderNo.trim() || !access) appError("ORDER_NOT_FOUND");
+    if (!orderNo.trim()) appError("ORDER_NOT_FOUND");
     const db = createDrizzleDb(this.database);
     const [record] = await db
       .select({ id: order.id, orderNo: order.orderNo, amount: order.amount, currency: order.currency, exchangeRate: order.exchangeRate, quantity: order.quantity, productId: order.productId, productSkuId: order.productSkuId, deliveryType: order.deliveryTypeSnapshot, physicalStockReserved: order.physicalStockReserved, paymentProvider: order.paymentProvider, paymentProviderId: order.paymentProviderId, paymentChannel: order.paymentChannel, locale: order.locale })

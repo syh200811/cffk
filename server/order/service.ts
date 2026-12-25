@@ -10,6 +10,7 @@ import { parseCustomFieldConfig, serializeCustomFieldSnapshot, validateCustomFie
 import { getSiteSettings, storeCurrency, storeExchangeRate } from "@/server/site/public-settings";
 import { isJsonFormEmail } from "@/lib/json-form-values";
 import { normalizeOrderEmail } from "@/lib/local-orders";
+import { isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { canConfirmPayment } from "@/lib/order-state";
 import { PRODUCT_TRANSLATION_FIELDS, SKU_TRANSLATION_FIELDS, localizeContentText, readContentTranslations } from "@/lib/content-translations";
 import type { StorefrontLocale } from "@/lib/i18n/locale";
@@ -78,11 +79,47 @@ function normalizePaymentChannel(provider: PaymentProvider, channel?: string) {
 }
 
 
+/**
+ * Contact info is optional at checkout: logged-in buyers need none (the
+ * order is tied to their account) and guests may leave any free-text
+ * contact (chat nickname / phone / email) or nothing at all. A real email
+ * is stored as EMAIL so guest lookup/recovery by email keeps working;
+ * anything else is stored verbatim with no email index. Internal
+ * placeholder emails are never stored on an order.
+ */
 export function normalizeOrderContact(contactType: ContactType, value: string | undefined) {
-  const normalized = value?.trim() || null;
-  if (!normalized) fail("CONTACT_VALUE_REQUIRED");
-  if (contactType === "EMAIL" && !isJsonFormEmail(normalized)) fail("CONTACT_EMAIL_INVALID");
-  return normalized;
+  const normalized = value?.trim().slice(0, 200) || null;
+  if (!normalized || isUsernamePlaceholderEmail(normalized)) {
+    return { contactType: "OTHER" as ContactType, contactValue: null, contactEmailNormalized: null };
+  }
+  if (isJsonFormEmail(normalized)) {
+    return { contactType: "EMAIL" as ContactType, contactValue: normalized, contactEmailNormalized: normalizeOrderEmail(normalized) };
+  }
+  return {
+    contactType: (contactType === "QQ" || contactType === "TELEGRAM" ? contactType : "OTHER") as ContactType,
+    contactValue: normalized,
+    contactEmailNormalized: null,
+  };
+}
+
+/**
+ * Who may read/act on an order: the owning account, a guest whose order
+ * email matches, or — for guest orders placed without an email — anyone
+ * holding the full (128-bit random) order number. Orders that do have an
+ * email still require it, so existing guest orders keep their protection.
+ */
+export function orderAccessCondition(ownerUserId: string | null, email?: string) {
+  const normalizedEmail = normalizeOrderEmail(email ?? "");
+  if (ownerUserId && !normalizedEmail) return eq(order.ownerUserId, ownerUserId);
+  return and(
+    isNull(order.ownerUserId),
+    or(
+      isNull(order.contactEmailNormalized),
+      normalizedEmail
+        ? and(eq(order.contactType, "EMAIL"), eq(order.contactEmailNormalized, normalizedEmail))
+        : sql`0 = 1`,
+    ),
+  );
 }
 
 function addressSnapshot(address: PaymentAddressInput): AddressSnapshot {
@@ -127,7 +164,7 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
   const db = createDrizzleDb(database);
   const productId = positiveInteger(input.productId, "PRODUCT_ID");
   const requestedQuantity = positiveInteger(input.quantity, "QUANTITY");
-  const contactValue = normalizeOrderContact(input.contactType, input.contactValue);
+  const contact = normalizeOrderContact(input.contactType, input.contactValue);
   const [item] = await db.select().from(productV2).where(and(eq(productV2.id, productId), eq(productV2.status, "ACTIVE"))).limit(1);
   if (!item) fail("PRODUCT_NOT_AVAILABLE");
   const sku = await getProductSku(db, item.id, positiveInteger(input.productSkuId, "PRODUCT_SKU_ID"));
@@ -184,8 +221,8 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
   const productSkuNameSnapshot = localizeContentText(sku.name, readContentTranslations(sku.translationsJson, SKU_TRANSLATION_FIELDS), input.locale, "name") ?? sku.name;
   const statements: D1PreparedStatement[] = [
     database.prepare("INSERT INTO `order` (orderNo, ownerUserId, productId, productSkuId, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, contactType, contactValue, contactEmailNormalized, buyerNote, customFieldsJson, paymentProviderId, paymentProviderNameSnapshot, locale, addressSnapshotJson, paymentProvider, paymentChannel, fulfillmentSourceSnapshot, deliveryTypeSnapshot, fixedDeliveryContentSnapshot, physicalStockReserved, discountCodeId, discountCodeStr, originalAmount, discountAmount, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
-      orderNo, ownerUserId, item.id, sku.id, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, input.contactType, contactValue,
-      input.contactType === "EMAIL" ? normalizeOrderEmail(contactValue) : null, input.buyerNote?.trim() || null,
+      orderNo, ownerUserId, item.id, sku.id, productNameSnapshot, productSkuNameSnapshot, unitPrice, quantity, amount, currency, exchangeRate, baseAmount, contact.contactType, contact.contactValue,
+      contact.contactEmailNormalized, input.buyerNote?.trim() || null,
       customFieldsSnapshotJson,
       input.paymentProviderId ?? null,
       input.paymentProviderNameSnapshot?.trim() || null,
@@ -446,13 +483,8 @@ export type QueriedOrder = {
  */
 export async function claimOrderPaid(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<{ orderNo: string; buyerClaimedPaidAt: Date }> {
   const normalizedOrderNo = orderNo.trim();
-  const normalizedEmail = normalizeOrderEmail(email ?? "");
-  const access = normalizedEmail
-    ? and(isNull(order.ownerUserId), eq(order.contactType, "EMAIL"), eq(order.contactEmailNormalized, normalizedEmail))
-    : ownerUserId
-      ? eq(order.ownerUserId, ownerUserId)
-      : null;
-  if (!normalizedOrderNo || !access) fail("ORDER_NOT_FOUND");
+  const access = orderAccessCondition(ownerUserId, email);
+  if (!normalizedOrderNo) fail("ORDER_NOT_FOUND");
   const db = createDrizzleDb(database);
   const [record] = await db
     .select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, paymentProvider: order.paymentProvider, buyerClaimedPaidAt: order.buyerClaimedPaidAt })
@@ -477,17 +509,7 @@ export async function claimOrderPaid(database: D1Database, orderNo: string, owne
 export async function getOrderForQuery(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<QueriedOrder | null> {
   const normalizedOrderNo = orderNo.trim();
   if (!normalizedOrderNo) return null;
-  const normalizedEmail = normalizeOrderEmail(email ?? "");
-  const access = normalizedEmail
-    ? and(
-      isNull(order.ownerUserId),
-      eq(order.contactType, "EMAIL"),
-      eq(order.contactEmailNormalized, normalizedEmail),
-    )
-    : ownerUserId
-      ? eq(order.ownerUserId, ownerUserId)
-      : null;
-  if (!access) return null;
+  const access = orderAccessCondition(ownerUserId, email);
   const db = createDrizzleDb(database);
   const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
   if (!record) return null;

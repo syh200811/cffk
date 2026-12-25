@@ -50,7 +50,7 @@
             <template #cell-messageType="{ row }"><Badge variant="outline">{{ queueMessageType(row.scene) }}</Badge></template>
             <template #cell-scene="{ row }"><span class="font-mono text-xs">{{ sceneLabel(row.scene) }}</span></template>
             <template #cell-orderNo="{ row }"><span class="font-mono text-xs">{{ row.orderNo || "-" }}</span></template>
-            <template #cell-recipient="{ row }"><span class="block max-w-52 truncate">{{ row.contactValue || "-" }}</span></template>
+            <template #cell-recipient="{ row }"><span class="block max-w-52 truncate">{{ displayContactValue(row.contactValue) || "-" }}</span></template>
             <template #cell-status="{ row }"><Badge variant="outline" class="border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400">{{ row.status === "PROCESSING" ? "处理中" : "排队中" }}</Badge></template>
             <template #cell-result="{ row }"><span class="block max-w-64 break-all text-xs text-muted-foreground">{{ row.errorMessage || (row.attemptCount > 0 ? `已尝试 ${row.attemptCount} 次` : "等待定时任务处理") }}</span></template>
             <template #actions="{ row }">
@@ -96,6 +96,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref } from "vue";
+import { displayContactValue } from "@/lib/username-account";
 import { RefreshCwIcon, Trash2Icon } from "@lucide/vue";
 import { toast } from "vue-sonner";
 import AdminDataTable, { type AdminTableColumn } from "@/components/admin/AdminDataTable.vue";

@@ -74,13 +74,14 @@ import enUS from "@/lib/i18n/en-US";
 import zhCN from "@/lib/i18n/zh-CN";
 import zhTW from "@/lib/i18n/zh-TW";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
+import { displayContactValue } from "@/lib/username-account";
 
-type PublicUser = { id: string; name?: string | null; email?: string | null };
+type PublicUser = { id: string; name?: string | null; email?: string | null; username?: string | null };
 
 const pageContext = usePageContext() as ReturnType<typeof usePageContext> & { user?: PublicUser | null };
 const user = pageContext.user ?? null;
 const unverifiedUser = pageContext.unverifiedUser ?? null;
-const currentUserName = computed(() => user?.name?.trim() || user?.email || messages.value.nav.account);
+const currentUserName = computed(() => user?.name?.trim() || (user?.username ? `@${user.username}` : displayContactValue(user?.email)) || messages.value.nav.account);
 const userInitials = computed(() => currentUserName.value.slice(0, 1).toUpperCase());
 const signingOut = ref(false);
 const { messages, setLocale, setTheme, t, theme } = useStorefrontPreferences();

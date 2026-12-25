@@ -35,7 +35,7 @@
       </template>
 
       <template #cell-name="{ value }"><span class="font-medium">{{ value }}</span></template>
-      <template #cell-email="{ value }"><span class="text-sm text-muted-foreground">{{ value }}</span></template>
+      <template #cell-email="{ value }"><span class="text-sm text-muted-foreground">{{ displayContactValue(value) }}</span></template>
       <template #cell-status="{ row }"><Badge :variant="row.disabledAt ? 'destructive' : 'default'">{{ row.disabledAt ? "已禁用" : "正常" }}</Badge></template>
       <template #cell-emailVerified="{ row }"><Badge :variant="row.emailVerified ? 'secondary' : 'outline'">{{ row.emailVerified ? "已验证" : "未验证" }}</Badge></template>
       <template #cell-twoFactorEnabled="{ row }"><Badge :variant="row.twoFactorEnabled ? 'secondary' : 'outline'">{{ row.twoFactorEnabled ? "已开启" : "未开启" }}</Badge></template>
@@ -86,7 +86,7 @@
       <DialogContent class="max-w-md">
         <DialogHeader>
           <DialogTitle>删除用户</DialogTitle>
-          <DialogDescription>确定永久删除用户“{{ deleteTarget?.name }}”（{{ deleteTarget?.email }}）吗？有关联订单或媒体记录的用户无法删除，请改为禁用。</DialogDescription>
+          <DialogDescription>确定永久删除用户“{{ deleteTarget?.name }}”（{{ displayContactValue(deleteTarget?.email) }}）吗？有关联订单或媒体记录的用户无法删除，请改为禁用。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" :disabled="deletingUserId !== null" @click="deleteDialogOpen = false">取消</Button>
@@ -112,6 +112,7 @@
 
 <script lang="ts" setup>
 import { onMounted, ref } from "vue";
+import { displayContactValue } from "@/lib/username-account";
 import { toTypedSchema } from "@vee-validate/zod";
 import { Field as VeeField, Form as VeeForm } from "vee-validate";
 import { z } from "zod";

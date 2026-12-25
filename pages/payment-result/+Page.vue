@@ -53,7 +53,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { getLocalOrderGroups } from "@/lib/local-orders";
+import { getLocalOrderGroups, guestOrderQueryEmail } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
@@ -74,7 +74,6 @@ const orderPageHref = computed(() => data.orderNo ? `/order?orderNo=${encodeURIC
 const message = computed(() => {
   if (error.value) return error.value;
   if (!data.orderNo) return messages.value.paymentResult.hints.missingOrderNumber;
-  if (!pageContext.user && !email.value) return messages.value.paymentResult.hints.guestOrderNotFound;
   if (!order.value && !refreshing.value) return messages.value.paymentResult.hints.confirming;
   return null;
 });
@@ -84,8 +83,8 @@ onMounted(() => {
   if (!data.orderNo) return;
   if (!pageContext.user) {
     const groups = getLocalOrderGroups();
-    email.value = Object.entries(groups).find(([, orders]) => orders.some((item) => item.orderNo === data.orderNo))?.[0];
-    if (!email.value) return;
+    const localGroupKey = Object.entries(groups).find(([, orders]) => orders.some((item) => item.orderNo === data.orderNo))?.[0];
+    email.value = localGroupKey ? guestOrderQueryEmail(localGroupKey) : undefined;
   }
   document.addEventListener("visibilitychange", onVisibilityChange);
   void refreshOrder();
@@ -93,7 +92,7 @@ onMounted(() => {
 onBeforeUnmount(() => { stopPolling(); document.removeEventListener("visibilitychange", onVisibilityChange); });
 
 async function refreshOrder() {
-  if (!data.orderNo || (!pageContext.user && !email.value) || refreshing.value) return;
+  if (!data.orderNo || refreshing.value) return;
   refreshing.value = true;
   error.value = null;
   try {

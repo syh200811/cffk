@@ -84,7 +84,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCnyMinor } from "@/lib/money";
-import { getLocalOrderGroups } from "@/lib/local-orders";
+import { getLocalOrderGroups, guestOrderQueryEmail } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
@@ -106,13 +106,13 @@ const copied = ref(false);
 const payableAmount = ref<number | null>(null);
 const error = ref<string | null>(null);
 const resuming = ref(false);
-const orderHref = computed(() => `${guestEmail.value ? "/order" : "/account/order"}${orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ""}`);
+const orderHref = computed(() => `${pageContext.user ? "/account/order" : "/order"}${orderNo ? `?orderNo=${encodeURIComponent(orderNo)}` : ""}`);
 let stopWatch: (() => void) | undefined;
 
 onMounted(() => {
   if (!orderNo) { error.value = messages.value.checkout.errors.missingOrderNumber; return; }
-  guestEmail.value = Object.entries(getLocalOrderGroups()).find(([, orders]) => orders.some(item => item.orderNo === orderNo))?.[0];
-  if (!guestEmail.value && !pageContext.user) { error.value = messages.value.checkout.errors.localOrderNotFound; return; }
+  const localGroupKey = Object.entries(getLocalOrderGroups()).find(([, orders]) => orders.some(item => item.orderNo === orderNo))?.[0];
+  guestEmail.value = localGroupKey ? guestOrderQueryEmail(localGroupKey) : undefined;
   document.addEventListener("visibilitychange", onVisibilityChange);
   void loadOrder();
 });

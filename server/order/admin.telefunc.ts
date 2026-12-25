@@ -11,6 +11,7 @@ import { requireAdmin } from "@/server/telefunc-context";
 import type { AddressSnapshot } from "@/server/payment/types";
 import { closePendingOrder, deliverPaidOrder } from "./service";
 import { manualQrShortCode } from "@/lib/manual-qr";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { deleteClosedOrders } from "./delete";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { paymentRepository } from "@/server/payment/repository";
@@ -61,7 +62,7 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
     db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(where).orderBy(desc(order.buyerClaimedPaidAt), desc(order.createdAt), desc(order.id)).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ value: count() }).from(order).where(where),
   ]);
-  return { orders: orders.map((record) => ({ ...record, skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
+  return { orders: orders.map((record) => ({ ...record, contactType: record.contactValue && isUsernamePlaceholderEmail(record.contactValue) ? "账号" : record.contactType, contactValue: displayContactValue(record.contactValue), skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
 }
 
 async function internalOnGetAdminOrderDetail(input: { orderId: number }) {
@@ -74,7 +75,7 @@ async function internalOnGetAdminOrderDetail(input: { orderId: number }) {
   ]);
   const { addressSnapshotJson, customFieldsJson, ...orderRecord } = record;
   const currency = isCurrencyCode(record.currency) ? record.currency : "CNY";
-  return { order: { ...orderRecord, amount: formatMinor(record.amount, currency), baseAmount: formatCnyMinor(record.baseAmount), shortCode: manualQrShortCode(record.orderNo), addressSnapshot: parseAddressSnapshot(addressSnapshotJson), customFields: parseCustomFieldSnapshot(customFieldsJson) }, deliveries, payments };
+  return { order: { ...orderRecord, contactType: record.contactValue && isUsernamePlaceholderEmail(record.contactValue) ? "账号" : record.contactType, contactValue: displayContactValue(record.contactValue), contactEmailNormalized: record.contactEmailNormalized && isUsernamePlaceholderEmail(record.contactEmailNormalized) ? null : record.contactEmailNormalized, amount: formatMinor(record.amount, currency), baseAmount: formatCnyMinor(record.baseAmount), shortCode: manualQrShortCode(record.orderNo), addressSnapshot: parseAddressSnapshot(addressSnapshotJson), customFields: parseCustomFieldSnapshot(customFieldsJson) }, deliveries, payments };
 }
 
 async function internalOnCloseAdminOrder(input: { orderId: number }) {

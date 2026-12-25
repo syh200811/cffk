@@ -26,3 +26,21 @@ export function usernamePlaceholderEmail(username: string): string {
 export function isUsernamePlaceholderEmail(email: string): boolean {
   return email.trim().toLowerCase().endsWith(`@${USERNAME_PLACEHOLDER_DOMAIN}`);
 }
+
+/** Username embedded in a placeholder email, or null for real emails. */
+export function placeholderUsername(email: string | null | undefined): string | null {
+  const normalized = email?.trim().toLowerCase() ?? "";
+  if (!normalized.endsWith(`@${USERNAME_PLACEHOLDER_DOMAIN}`)) return null;
+  return normalized.slice(0, -USERNAME_PLACEHOLDER_DOMAIN.length - 1) || null;
+}
+
+/**
+ * Human-facing label for an account/contact email: placeholder addresses
+ * become "@username" so the internal account.local domain never shows.
+ */
+export function displayContactValue(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() || null;
+  if (!trimmed) return null;
+  const username = placeholderUsername(trimmed);
+  return username ? `@${username}` : trimmed;
+}
