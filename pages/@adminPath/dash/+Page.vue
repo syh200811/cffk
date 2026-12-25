@@ -3,7 +3,7 @@
     <AdminPageHeader />
 
     <p class="text-xl font-semibold sm:text-2xl">
-      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认订单 {{ data.metrics.pendingConfirmOrders }} 单
+      今天卖了 {{ data.metrics.todayPaidAmount }} · 待确认 {{ data.metrics.pendingConfirmOrders }} 单 · 待发货 {{ data.metrics.pendingDeliveryOrders }} 单
     </p>
 
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -146,7 +146,7 @@ const data = useData<Data>();
 const pageContext = usePageContext();
 const basePath = `/${pageContext.routeParams.adminPath}`;
 const quickActions = computed(() => [
-  { label: "确认到账", hint: "买家付了钱，点这里发货", href: `${basePath}/orders?awaiting=1`, icon: BadgeCheckIcon, badge: data.metrics.pendingConfirmOrders },
+  { label: "确认到账 / 发货", hint: `待确认 ${data.metrics.pendingConfirmOrders} 单 · 待发货 ${data.metrics.pendingDeliveryOrders} 单`, href: `${basePath}/orders?todo=1`, icon: BadgeCheckIcon, badge: data.metrics.pendingConfirmOrders + data.metrics.pendingDeliveryOrders },
   { label: "上架商品", hint: "添加一个新商品", href: `${basePath}/catalog/products/new`, icon: PlusCircleIcon, badge: 0 },
   { label: "我的商品", hint: "看商品、改价格库存", href: `${basePath}/catalog/products`, icon: PackageIcon, badge: 0 },
   { label: "看商城", hint: "买家看到的样子", href: "/", icon: StoreIcon, badge: 0 },

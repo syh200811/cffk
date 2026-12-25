@@ -33,7 +33,7 @@ function parseAddressSnapshot(value: string | null): AddressSnapshot | null {
   }
 }
 
-async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean }) {
+async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean; awaitingDelivery?: boolean; todo?: boolean }) {
   const { database, db } = requireAdmin();
   const page = Math.max(1, Math.floor(input?.page ?? 1));
   const pageSize = Math.min(100, Math.max(10, Math.floor(input?.pageSize ?? 20)));
@@ -43,6 +43,13 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
   // MANUAL_QR orders whose buyer tapped "I have paid" and that still wait
   // for the merchant to confirm receipt.
   if (input?.awaitingConfirmation) conditions.push(eq(order.paymentProvider, "MANUAL_QR"), eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNotNull(order.buyerClaimedPaidAt));
+  // 待发货：已确认到账、还没把东西发给买家（手动发货进货转卖的主流程）。
+  if (input?.awaitingDelivery) conditions.push(eq(order.paymentStatus, "PAID"), or(eq(order.deliveryStatus, "NOT_DELIVERED"), eq(order.deliveryStatus, "FAILED")));
+  // 待办：待确认到账 + 待发货，首页徽标点进来不漏单。
+  if (input?.todo) conditions.push(or(
+    and(eq(order.paymentProvider, "MANUAL_QR"), eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNotNull(order.buyerClaimedPaidAt)),
+    and(eq(order.paymentStatus, "PAID"), or(eq(order.deliveryStatus, "NOT_DELIVERED"), eq(order.deliveryStatus, "FAILED"))),
+  ));
   if (input?.deliveryStatus) conditions.push(eq(order.deliveryStatus, input.deliveryStatus));
   if (input?.startDate || input?.endDate) {
     const timezone = (await getSiteSettings(database)).timezone;
@@ -54,7 +61,7 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
     db.select({ id: order.id, orderNo: order.orderNo, productName: order.productNameSnapshot, skuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, contactType: order.contactType, contactValue: order.contactValue, paymentProvider: order.paymentProvider, paymentProviderNameSnapshot: order.paymentProviderNameSnapshot, paymentChannel: order.paymentChannel, status: order.status, paymentStatus: order.paymentStatus, deliveryType: order.deliveryTypeSnapshot, deliveryStatus: order.deliveryStatus, createdAt: order.createdAt, paidAt: order.paidAt, deliveredAt: order.deliveredAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt }).from(order).where(where).orderBy(desc(order.buyerClaimedPaidAt), desc(order.createdAt), desc(order.id)).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ value: count() }).from(order).where(where),
   ]);
-  return { orders: orders.map((record) => ({ ...record, skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null })), total: totalRows[0]?.value ?? 0, page, pageSize };
+  return { orders: orders.map((record) => ({ ...record, skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
 }
 
 async function internalOnGetAdminOrderDetail(input: { orderId: number }) {

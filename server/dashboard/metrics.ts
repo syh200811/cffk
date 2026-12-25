@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { createDrizzleDb } from "@/database/drizzle";
 import { card, order, productV2 } from "@/database/drizzle/schema";
 import { getSiteSettings } from "@/server/site/public-settings";
@@ -14,6 +14,7 @@ export type DashboardData = {
     availableCards: number;
     todayPaidAmount: string;
     pendingConfirmOrders: number;
+    pendingDeliveryOrders: number;
   };
   orderTrend: DashboardOrderTrendPoint[];
 };
@@ -25,7 +26,7 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
   const trendStart = dashboardTrendStart(now, settings.timezone);
   const todayStart = dashboardTodayStart(now, settings.timezone);
 
-  const [orders, products, cards, trendOrders, today, pending] = await Promise.all([
+  const [orders, products, cards, trendOrders, today, pending, pendingDelivery] = await Promise.all([
     db.select({
       totalOrders: sql<number>`count(*)`,
       paidOrders: sql<number>`sum(case when ${order.paymentStatus} = 'PAID' then 1 else 0 end)`,
@@ -49,6 +50,10 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
       eq(order.paymentStatus, "UNPAID"),
       isNotNull(order.buyerClaimedPaidAt),
     )),
+    db.select({ count: sql<number>`count(*)` }).from(order).where(and(
+      eq(order.paymentStatus, "PAID"),
+      or(eq(order.deliveryStatus, "NOT_DELIVERED"), eq(order.deliveryStatus, "FAILED")),
+    )),
   ]);
 
   return {
@@ -60,6 +65,7 @@ export async function getDashboardData(database: D1Database): Promise<DashboardD
       availableCards: cards[0]?.count ?? 0,
       todayPaidAmount: formatCnyMinor(today[0]?.todayPaidAmount ?? 0),
       pendingConfirmOrders: pending[0]?.count ?? 0,
+      pendingDeliveryOrders: pendingDelivery[0]?.count ?? 0,
     },
     orderTrend: buildDashboardOrderTrend(trendOrders, settings.timezone, now),
   };

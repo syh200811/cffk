@@ -42,8 +42,29 @@ function normalizeSlug(value: string) {
 function resolveSlug(slug: unknown, name: string, code = "PRODUCT_SLUG_INVALID") {
   if (slug !== undefined && typeof slug !== "string") appError(code);
   const normalized = normalizeSlug((typeof slug === "string" ? slug.trim() : "") || name);
-  if (!normalized || normalized.length > 160) appError(code);
-  return normalized;
+  // 商品名全是符号等生成不出 slug 时给随机后缀，不拦管理员上架。
+  if (!normalized) return `product-${Math.random().toString(36).slice(2, 8)}`;
+  return normalized.slice(0, 160).replace(/-+$/, "") || `product-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// slug 撞了自动加后缀（-2、-3…），不让管理员自己想链接名。
+async function resolveUniqueProductSlug(
+  db: ReturnType<typeof getAdminDb>["db"],
+  slug: unknown,
+  name: string,
+  excludeProductId?: number,
+) {
+  const base = resolveSlug(slug, name);
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const candidate = attempt === 0 ? base : `${base.slice(0, 150)}-${attempt + 1}`;
+    const [existing] = await db
+      .select({ id: productV2.id })
+      .from(productV2)
+      .where(excludeProductId ? and(eq(productV2.slug, candidate), ne(productV2.id, excludeProductId)) : eq(productV2.slug, candidate))
+      .limit(1);
+    if (!existing) return candidate;
+  }
+  return `${base.slice(0, 140)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function nonNegativeInteger(value: unknown, code: string) {
@@ -121,23 +142,45 @@ function resolveCoverImage(value: unknown) {
 }
 
 
+// 管理员上架零限制：没选分类、分类被删/停用、甚至一个分类都没有时，
+// 自动用（没有就建）「默认分类」。选它而不是无分类商品，是因为前台分类卡、
+// 发布校验都按有分类设计，自动建默认分类对前台影响最小。
 async function resolveProductCategoryId(
   db: ReturnType<typeof getAdminDb>["db"],
   requestedCategoryId: number | null,
 ) {
-  const [target] = requestedCategoryId === null
-    ? await db
-        .select({ id: category.id })
-        .from(category)
-        .where(and(eq(category.slug, "default"), eq(category.status, "ACTIVE")))
-        .limit(1)
-    : await db
-        .select({ id: category.id })
-        .from(category)
-        .where(and(eq(category.id, requestedCategoryId), eq(category.status, "ACTIVE")))
-        .limit(1);
-  if (!target) appError("PRODUCT_CATEGORY_REQUIRED");
-  return target.id;
+  if (requestedCategoryId !== null) {
+    const [target] = await db
+      .select({ id: category.id })
+      .from(category)
+      .where(and(eq(category.id, requestedCategoryId), eq(category.status, "ACTIVE")))
+      .limit(1);
+    if (target) return target.id;
+  }
+  const [existingDefault] = await db
+    .select({ id: category.id, status: category.status })
+    .from(category)
+    .where(eq(category.slug, "default"))
+    .limit(1);
+  if (existingDefault) {
+    if (existingDefault.status !== "ACTIVE") {
+      await db.update(category).set({ status: "ACTIVE", updatedAt: new Date() }).where(eq(category.id, existingDefault.id));
+    }
+    return existingDefault.id;
+  }
+  try {
+    const now = new Date();
+    const [created] = await db
+      .insert(category)
+      .values({ name: "默认分类", slug: "default", parentId: null, description: null, sort: 0, status: "ACTIVE", isFeatured: false, createdAt: now, updatedAt: now })
+      .returning({ id: category.id });
+    if (created) return created.id;
+  } catch {
+    // 并发保存撞唯一索引时下面重新查一次。
+  }
+  const [retry] = await db.select({ id: category.id }).from(category).where(eq(category.slug, "default")).limit(1);
+  if (!retry) appError("PRODUCT_CATEGORY_REQUIRED");
+  return retry.id;
 }
 
 export type ProductListQuery = { keyword?: string; categoryId?: number; status?: ProductStatus; page?: number; pageSize?: number };
@@ -373,7 +416,7 @@ async function internalOnSaveProduct(input: {
     if (sku.deliveryType !== input.deliveryType) appError("PRODUCT_SKU_DELIVERY_TYPE_CONFLICT");
     if (!deliveryTypeSet.has(sku.deliveryType)) appError("PRODUCT_DELIVERY_TYPE_INVALID");
     if (sku.id !== undefined && (!Number.isInteger(sku.id) || sku.id < 1)) appError("PRODUCT_SKU_ID_INVALID");
-    const name = requiredText(sku.name, "PRODUCT_SKU_NAME_REQUIRED", 120, "PRODUCT_SKU_NAME_TOO_LONG");
+    const name = optionalText(sku.name, 120, "PRODUCT_SKU_NAME_TOO_LONG") ?? "默认规格";
     const cents = parseAmountToCents(sku.price);
     if (!cents || cents < 1) appError("PRODUCT_PRICE_INVALID");
     const originalPrice = optionalPriceCents(sku.originalPrice, "PRODUCT_ORIGINAL_PRICE_INVALID", false);
@@ -383,13 +426,12 @@ async function internalOnSaveProduct(input: {
     const maxBuy = sku.deliveryType === "FIXED_CARD" ? 1 : nonNegativeInteger(sku.maxBuy, "PRODUCT_BUY_RANGE_INVALID");
     if (minBuy < 1 || maxBuy < minBuy) appError("PRODUCT_BUY_RANGE_INVALID");
     if (sku.deliveryType === "SUPPLIER") appError("SUPPLIER_FULFILLMENT_INVALID");
-    const physicalStock = sku.deliveryType === "MANUAL" || sku.deliveryType === "EXPRESS"
-      ? (sku.physicalStock === null ? appError("PHYSICAL_STOCK_REQUIRED") : nonNegativeInteger(sku.physicalStock, "PHYSICAL_STOCK_INVALID"))
-      : sku.deliveryType === "FIXED_CARD"
-        ? (sku.physicalStock === null ? null : nonNegativeInteger(sku.physicalStock, "PHYSICAL_STOCK_INVALID"))
-        : null;
+    const physicalStock = sku.deliveryType === "MANUAL" || sku.deliveryType === "EXPRESS" || sku.deliveryType === "FIXED_CARD"
+      ? (sku.physicalStock === null ? null : nonNegativeInteger(sku.physicalStock, "PHYSICAL_STOCK_INVALID"))
+      : null;
     const fixedDeliveryContent = optionalText(sku.fixedDeliveryContent, 10_000, "FIXED_DELIVERY_CONTENT_INVALID");
-    if (sku.deliveryType === "FIXED_CARD" && sku.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
+    // 草稿/下架先存着不拦；真正上架卖时才要求发货内容。
+    if (sku.deliveryType === "FIXED_CARD" && sku.status === "ACTIVE" && input.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
     if (sku.status !== "ACTIVE" && sku.status !== "INACTIVE") appError("PRODUCT_SKU_STATUS_INVALID");
     return { id: sku.id, name, price: cents, originalPrice, costPrice, wholesalePricingJson, status: sku.status, fulfillmentSource: "LOCAL" as const, deliveryType: sku.deliveryType, fixedDeliveryContent: sku.deliveryType === "FIXED_CARD" ? fixedDeliveryContent : null, physicalStock, minBuy, maxBuy, sort: nonNegativeInteger(sku.sort, "PRODUCT_SORT_INVALID"), translationsJson: serializeContentTranslations(normalizeSkuTranslations(sku.translations), SKU_TRANSLATION_FIELDS) };
   });
@@ -409,10 +451,10 @@ async function internalOnSaveProduct(input: {
   const values = {
     categoryId,
     name,
-    slug: resolveSlug(input.slug, name),
+    slug: await resolveUniqueProductSlug(db, input.slug, name, input.id),
     subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"),
     coverImage: resolveCoverImage(input.coverImage),
-    description: requiredText(input.description, "PRODUCT_DESCRIPTION_REQUIRED", 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"),
+    description: optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"),
     manualDeliveryHint: optionalText(input.manualDeliveryHint, 2_000, "PRODUCT_MANUAL_DELIVERY_HINT_INVALID"),
     purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"),
     popupNotice: sanitizeProductPopupNotice(input.popupNotice),
@@ -582,7 +624,7 @@ async function internalOnSaveSupplierProductPresentation(input: {
     const status = input.status === "ACTIVE" && boundSkuIds.has(sku.id) ? "ACTIVE" : sku.status;
     await db.update(productSku).set({ name: sku.name, price: sku.price, status, sort: sku.sort, translationsJson: sku.translationsJson, updatedAt: now }).where(and(eq(productSku.id, sku.id), eq(productSku.productId, input.id)));
   }
-  const [saved] = await db.update(productV2).set({ categoryId, name, slug: resolveSlug(input.slug, name), subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"), coverImage: resolveCoverImage(input.coverImage), description: requiredText(input.description, "PRODUCT_DESCRIPTION_REQUIRED", 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"), purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"), popupNotice: sanitizeProductPopupNotice(input.popupNotice), paymentProviderIdsJson: serializeProductPaymentProviderIds(paymentProviderIds), translationsJson: serializeContentTranslations(normalizeProductTranslations(input.translations), PRODUCT_TRANSLATION_FIELDS), status: input.status, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), updatedAt: now }).where(eq(productV2.id, input.id)).returning();
+  const [saved] = await db.update(productV2).set({ categoryId, name, slug: await resolveUniqueProductSlug(db, input.slug, name, input.id), subtitle: optionalText(input.subtitle, 300, "PRODUCT_SUBTITLE_INVALID"), coverImage: resolveCoverImage(input.coverImage), description: optionalText(input.description, 100_000, "PRODUCT_DESCRIPTION_TOO_LONG"), purchaseNote: optionalText(input.purchaseNote, 2_000, "PRODUCT_PURCHASE_NOTE_INVALID"), popupNotice: sanitizeProductPopupNotice(input.popupNotice), paymentProviderIdsJson: serializeProductPaymentProviderIds(paymentProviderIds), translationsJson: serializeContentTranslations(normalizeProductTranslations(input.translations), PRODUCT_TRANSLATION_FIELDS), status: input.status, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), updatedAt: now }).where(eq(productV2.id, input.id)).returning();
   if (!saved) appError("PRODUCT_NOT_FOUND");
   return saved;
 }
@@ -610,13 +652,11 @@ async function internalOnSaveProductSku(input: { id?: number; productId: number;
   const minBuy = input.deliveryType === "FIXED_CARD" ? 1 : nonNegativeInteger(input.minBuy, "PRODUCT_BUY_RANGE_INVALID");
   const maxBuy = input.deliveryType === "FIXED_CARD" ? 1 : nonNegativeInteger(input.maxBuy, "PRODUCT_BUY_RANGE_INVALID");
   if (minBuy < 1 || maxBuy < minBuy) appError("PRODUCT_BUY_RANGE_INVALID");
-  const physicalStock = input.deliveryType === "MANUAL" || input.deliveryType === "EXPRESS"
-    ? (input.physicalStock === null ? appError("PHYSICAL_STOCK_REQUIRED") : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID"))
-    : input.deliveryType === "FIXED_CARD"
-      ? (input.physicalStock === null ? null : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID"))
-      : null;
+  const physicalStock = input.deliveryType === "MANUAL" || input.deliveryType === "EXPRESS" || input.deliveryType === "FIXED_CARD"
+    ? (input.physicalStock === null ? null : nonNegativeInteger(input.physicalStock, "PHYSICAL_STOCK_INVALID"))
+    : null;
   const fixedDeliveryContent = optionalText(input.fixedDeliveryContent, 10_000, "FIXED_DELIVERY_CONTENT_INVALID");
-  if (input.deliveryType === "FIXED_CARD" && input.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
+  if (input.deliveryType === "FIXED_CARD" && input.status === "ACTIVE" && item.status === "ACTIVE" && !fixedDeliveryContent) appError("FIXED_DELIVERY_CONTENT_REQUIRED");
   const values = { name, price, originalPrice, costPrice, wholesalePricingJson, status: input.status, fulfillmentSource: "LOCAL" as const, deliveryType: input.deliveryType, fixedDeliveryContent: input.deliveryType === "FIXED_CARD" ? fixedDeliveryContent : null, physicalStock, minBuy, maxBuy, sort: nonNegativeInteger(input.sort, "PRODUCT_SORT_INVALID"), translationsJson: serializeContentTranslations(normalizeSkuTranslations(input.translations), SKU_TRANSLATION_FIELDS), updatedAt: new Date() };
   try {
     if (input.id !== undefined) {

@@ -12,13 +12,15 @@ export const productStatuses = ["DRAFT", "ACTIVE", "INACTIVE"] as const;
 
 export const productFormSchema = z.object({
   id: z.number().int().positive().optional(),
-  categoryId: z.number().int().positive("请选择商品分类"),
-  name: z.string().trim().min(1, "商品名称不能为空").max(120, "商品名称不能超过 120 个字符"),
+  // 0 = 没选分类，保存时服务端自动用/建「默认分类」，不拦管理员上架。
+  categoryId: z.number().int().min(0),
+  name: z.string().trim().min(1, "还没填商品名").max(120, "商品名太长了，最多 120 个字"),
 
-  slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug 只能包含小写英文、数字和连字符"),
-  subtitle: z.string().max(300, "副标题不能超过 300 个字符"),
+  // 留空自动生成（拼音/随机后缀），填了才校验格式。
+  slug: z.string().trim().regex(/^([a-z0-9]+(?:-[a-z0-9]+)*)?$/, "链接名只能用小写英文、数字和连字符，或者留空自动生成"),
+  subtitle: z.string().max(300, "副标题太长了，最多 300 个字"),
   coverImage: z.string(),
-  description: z.string().trim().min(1, "商品详情不能为空"),
+  description: z.string().max(100_000, "商品详情太长了"),
   manualDeliveryHint: z.string(),
   purchaseNote: z.string(),
   popupNotice: z.string(),
@@ -56,7 +58,7 @@ export function hasVisibleRichTextContent(html: string | null | undefined): bool
 }
 
 export function defaultProductForm(categoryId: number | null = null): ProductForm {
-  return { categoryId: categoryId ?? 0, name: "", slug: "", subtitle: "", coverImage: "", description: "", manualDeliveryHint: "", purchaseNote: "", popupNotice: "", showSoldCount: true, status: "DRAFT", sort: 0 };
+  return { categoryId: categoryId ?? 0, name: "", slug: "", subtitle: "", coverImage: "", description: "", manualDeliveryHint: "", purchaseNote: "", popupNotice: "", showSoldCount: true, status: "ACTIVE", sort: 0 };
 }
 
 export function productDetailToForm(item: ProductDetail["product"]): ProductForm {
