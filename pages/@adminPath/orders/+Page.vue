@@ -3,38 +3,76 @@
     <AdminPageHeader />
 
 
-    <AdminDataTable :columns="columns" :rows="orders" row-key="id" empty-text="没有符合条件的订单。" selectable :selected-keys="selectedIds" :row-selectable="selectableOrder" @update:selected-keys="selectedIds = $event">
-      <template #toolbar>
-        <div class="flex flex-wrap items-center gap-2">
-          <Input v-model="filters.query" class="h-8 w-56" placeholder="按订单号搜索" @keyup.enter="resetAndLoad" />
-          <Select :model-value="filters.status || 'ALL'" @update:model-value="filters.status = $event === 'ALL' ? '' : $event as Order['status']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部订单状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部订单状态</SelectItem><SelectItem value="PENDING">待支付</SelectItem><SelectItem value="PAID">已支付</SelectItem><SelectItem value="DELIVERED">已完成</SelectItem><SelectItem value="CLOSED">已关闭</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
-          <Select :model-value="filters.deliveryStatus || 'ALL'" @update:model-value="filters.deliveryStatus = $event === 'ALL' ? '' : $event as Order['deliveryStatus']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部发货状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部发货状态</SelectItem><SelectItem value="NOT_DELIVERED">未发货</SelectItem><SelectItem value="DELIVERING">发货中</SelectItem><SelectItem value="DELIVERED">已发货</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
-          <div class="w-64 shrink-0"><DateRangePicker v-model="dateRange" /></div>
-          <Button size="sm" :variant="filters.awaitingConfirmation ? 'default' : 'outline'" @click="filters.awaitingConfirmation = !filters.awaitingConfirmation; resetAndLoad()">待确认到账</Button>
-          <Button size="sm" @click="resetAndLoad">查询</Button>
-          <Button variant="outline" size="sm" @click="resetFilters">重置</Button>
+
+    <!-- 手机端：卡片式订单列表 -->
+    <div class="flex flex-col gap-3 md:hidden">
+      <div class="flex gap-2">
+        <Input v-model="filters.query" class="h-11 flex-1" placeholder="按订单号/订单码搜索" @keyup.enter="resetAndLoad" />
+        <Button class="h-11 shrink-0 px-5" @click="resetAndLoad">查询</Button>
+      </div>
+      <div class="flex gap-2">
+        <Button class="h-11 flex-1" :variant="filters.awaitingConfirmation ? 'default' : 'outline'" @click="filters.awaitingConfirmation = !filters.awaitingConfirmation; resetAndLoad()">待确认到账</Button>
+        <Button variant="outline" class="h-11 flex-1" :disabled="loading" @click="loadOrders"><RefreshCwIcon :class="loading ? 'animate-spin' : ''" />刷新</Button>
+      </div>
+      <p v-if="!orders.length" class="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">没有符合条件的订单。</p>
+      <article v-for="row in sortedOrders" :key="row.id" class="rounded-xl border bg-card p-4 shadow-sm">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-xs text-muted-foreground">{{ row.paymentProvider === 'MANUAL_QR' ? '订单码' : '订单号' }}</p>
+            <p class="font-mono text-xl font-bold tracking-wide">{{ row.paymentProvider === 'MANUAL_QR' ? row.shortCode : row.orderNo }}</p>
+          </div>
+          <Badge :variant="row.awaitingConfirmation ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : statusLabel(row.status) }}</Badge>
         </div>
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <span v-if="selectedIds.length" class="text-sm text-muted-foreground">已选 {{ selectedIds.length }} 条</span>
-          <Button variant="outline" size="sm" class="border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="loading" @click="requestBulkDelete"><Trash2Icon />批量删除</Button>
-          <Button v-if="appliedFilters.status === 'CLOSED' && total > 0" variant="outline" size="sm" class="border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="loading" @click="openActionDialog('DELETE_FILTERED')"><Trash2Icon />删除全部已关闭 ({{ total }})</Button>
-          <Button v-if="appliedFilters.status === 'PENDING' && total > 0" variant="outline" size="sm" class="border-orange-500/30 text-orange-600 hover:border-orange-500/50 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" :disabled="loading" @click="openActionDialog('CLOSE_PENDING')"><BanIcon />关闭全部待支付 ({{ total }})</Button>
-          <Button variant="outline" size="sm" :disabled="loading" aria-label="刷新" title="刷新" @click="loadOrders"><RefreshCwIcon :class="loading ? 'animate-spin' : ''" />刷新</Button>
+        <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          <div class="col-span-2 min-w-0"><dt class="text-xs text-muted-foreground">商品</dt><dd class="truncate font-medium">{{ row.productName }}<span v-if="row.skuName" class="text-muted-foreground"> · {{ row.skuName }}</span></dd></div>
+          <div><dt class="text-xs text-muted-foreground">金额</dt><dd class="font-semibold">{{ row.amount }}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">发货</dt><dd>{{ deliveryLabel(row.deliveryStatus) }}</dd></div>
+          <div class="col-span-2"><dt class="text-xs text-muted-foreground">时间</dt><dd class="text-muted-foreground">{{ formatDate(row.createdAt) }}</dd></div>
+        </dl>
+        <Button v-if="row.paymentStatus === 'UNPAID'" class="mt-4 h-12 w-full text-base font-semibold" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账并自动发货' : '补单' }}</Button>
+        <div class="mt-2 flex gap-2">
+          <Button variant="outline" class="h-11 flex-1" @click="showDetail(row.id)">查看详情</Button>
+          <Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="outline" class="h-11 flex-1" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button>
+          <Button v-if="row.status === 'PENDING'" variant="ghost" class="h-11 shrink-0 text-muted-foreground" @click="closeOrder(row.id)">关闭</Button>
         </div>
-      </template>
-      <template #cell-orderNo="{ row }"><span class="font-mono text-xs">{{ row.orderNo }}</span><span v-if="row.paymentProvider === 'MANUAL_QR'" class="mt-0.5 block text-xs text-muted-foreground">订单码 <span class="font-mono font-semibold text-foreground">{{ row.shortCode }}</span></span></template>
-      <template #cell-productName="{ row }"><div class="flex flex-col gap-0.5"><span class="font-medium">{{ row.productName }}</span><span v-if="row.skuName" class="text-xs text-muted-foreground">{{ row.skuName }}</span></div></template>
-      <template #cell-quantity="{ value }"><span>{{ value }}</span></template>
-      <template #cell-deliveryType="{ value }"><span class="text-sm">{{ deliveryTypeLabel(value) }}</span></template>
-      <template #cell-contactValue="{ value }"><span class="text-sm text-muted-foreground">{{ value || "-" }}</span></template>
-      <template #cell-paymentProviderName="{ row }"><span class="text-sm">{{ row.paymentProviderNameSnapshot || row.paymentProvider }}<span v-if="row.paymentChannel" class="text-xs text-muted-foreground"> · {{ paymentChannelLabel(row.paymentChannel) }}</span></span></template>
-      <template #cell-amount="{ row }">{{ row.amount }}</template>
-      <template #cell-delivery="{ row }"><Badge :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
-      <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : statusLabel(row.status) }}</Badge></template>
-      <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
-      <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button></div></template>
-      <template #pagination><Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" /></template>
-    </AdminDataTable>
+      </article>
+      <Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" />
+    </div>
+
+    <div class="hidden md:block">
+      <AdminDataTable :columns="columns" :rows="orders" row-key="id" empty-text="没有符合条件的订单。" selectable :selected-keys="selectedIds" :row-selectable="selectableOrder" @update:selected-keys="selectedIds = $event">
+        <template #toolbar>
+          <div class="flex flex-wrap items-center gap-2">
+            <Input v-model="filters.query" class="h-8 w-56" placeholder="按订单号搜索" @keyup.enter="resetAndLoad" />
+            <Select :model-value="filters.status || 'ALL'" @update:model-value="filters.status = $event === 'ALL' ? '' : $event as Order['status']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部订单状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部订单状态</SelectItem><SelectItem value="PENDING">待支付</SelectItem><SelectItem value="PAID">已支付</SelectItem><SelectItem value="DELIVERED">已完成</SelectItem><SelectItem value="CLOSED">已关闭</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
+            <Select :model-value="filters.deliveryStatus || 'ALL'" @update:model-value="filters.deliveryStatus = $event === 'ALL' ? '' : $event as Order['deliveryStatus']"><SelectTrigger size="sm" class="w-36 shrink-0"><SelectValue placeholder="全部发货状态" /></SelectTrigger><SelectContent><SelectItem value="ALL">全部发货状态</SelectItem><SelectItem value="NOT_DELIVERED">未发货</SelectItem><SelectItem value="DELIVERING">发货中</SelectItem><SelectItem value="DELIVERED">已发货</SelectItem><SelectItem value="FAILED">发货失败</SelectItem></SelectContent></Select>
+            <div class="w-64 shrink-0"><DateRangePicker v-model="dateRange" /></div>
+            <Button size="sm" :variant="filters.awaitingConfirmation ? 'default' : 'outline'" @click="filters.awaitingConfirmation = !filters.awaitingConfirmation; resetAndLoad()">待确认到账</Button>
+            <Button size="sm" @click="resetAndLoad">查询</Button>
+            <Button variant="outline" size="sm" @click="resetFilters">重置</Button>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <span v-if="selectedIds.length" class="text-sm text-muted-foreground">已选 {{ selectedIds.length }} 条</span>
+            <Button variant="outline" size="sm" class="border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="loading" @click="requestBulkDelete"><Trash2Icon />批量删除</Button>
+            <Button v-if="appliedFilters.status === 'CLOSED' && total > 0" variant="outline" size="sm" class="border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" :disabled="loading" @click="openActionDialog('DELETE_FILTERED')"><Trash2Icon />删除全部已关闭 ({{ total }})</Button>
+            <Button v-if="appliedFilters.status === 'PENDING' && total > 0" variant="outline" size="sm" class="border-orange-500/30 text-orange-600 hover:border-orange-500/50 hover:bg-orange-500/10 hover:text-orange-600 dark:text-orange-400" :disabled="loading" @click="openActionDialog('CLOSE_PENDING')"><BanIcon />关闭全部待支付 ({{ total }})</Button>
+            <Button variant="outline" size="sm" :disabled="loading" aria-label="刷新" title="刷新" @click="loadOrders"><RefreshCwIcon :class="loading ? 'animate-spin' : ''" />刷新</Button>
+          </div>
+        </template>
+        <template #cell-orderNo="{ row }"><span class="font-mono text-xs">{{ row.orderNo }}</span><span v-if="row.paymentProvider === 'MANUAL_QR'" class="mt-0.5 block text-xs text-muted-foreground">订单码 <span class="font-mono font-semibold text-foreground">{{ row.shortCode }}</span></span></template>
+        <template #cell-productName="{ row }"><div class="flex flex-col gap-0.5"><span class="font-medium">{{ row.productName }}</span><span v-if="row.skuName" class="text-xs text-muted-foreground">{{ row.skuName }}</span></div></template>
+        <template #cell-quantity="{ value }"><span>{{ value }}</span></template>
+        <template #cell-deliveryType="{ value }"><span class="text-sm">{{ deliveryTypeLabel(value) }}</span></template>
+        <template #cell-contactValue="{ value }"><span class="text-sm text-muted-foreground">{{ value || "-" }}</span></template>
+        <template #cell-paymentProviderName="{ row }"><span class="text-sm">{{ row.paymentProviderNameSnapshot || row.paymentProvider }}<span v-if="row.paymentChannel" class="text-xs text-muted-foreground"> · {{ paymentChannelLabel(row.paymentChannel) }}</span></span></template>
+        <template #cell-amount="{ row }">{{ row.amount }}</template>
+        <template #cell-delivery="{ row }"><Badge :variant="row.deliveryStatus === 'FAILED' ? 'destructive' : row.deliveryStatus === 'DELIVERED' ? 'default' : 'secondary'">{{ deliveryLabel(row.deliveryStatus) }}</Badge></template>
+        <template #cell-status="{ row }"><Badge :variant="row.awaitingConfirmation ? 'destructive' : statusVariant(row.status)">{{ row.awaitingConfirmation ? '待确认到账' : statusLabel(row.status) }}</Badge></template>
+        <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
+        <template #actions="{ row }"><div class="flex min-w-[22rem] justify-end gap-1"><Button variant="ghost" size="sm" @click="showDetail(row.id)">查看</Button><Button v-if="row.status === 'PENDING'" variant="ghost" size="sm" @click="closeOrder(row.id)">关闭</Button><Button v-if="row.paymentStatus === 'UNPAID'" variant="ghost" size="sm" :class="row.awaitingConfirmation ? 'font-semibold text-primary' : ''" :disabled="replenishingOrderId === row.id" @click="openReplenish(row)">{{ replenishingOrderId === row.id ? '处理中...' : row.paymentProvider === 'MANUAL_QR' ? '确认到账' : '补单' }}</Button><Button v-if="row.paymentStatus === 'PAID' && row.deliveryStatus !== 'DELIVERED'" variant="ghost" size="sm" @click="row.deliveryType === 'SUPPLIER' ? retrySupplierOrder(row.id) : openDelivery(row.id)">{{ row.deliveryType === 'SUPPLIER' ? '重试供应商发货' : '处理发货' }}</Button></div></template>
+        <template #pagination><Pagination :total="total" :page="page" :page-size="pageSize" :page-size-options="[10, 20, 50, 100]" @update:page="changePage" @update:page-size="changePageSize" /></template>
+      </AdminDataTable>
+    </div>
 
     <Dialog v-model:open="detailOpen">
       <DialogContent class="grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-5xl">
@@ -253,7 +291,8 @@ const deliveryContents = computed(() => detail.value?.deliveries.flatMap((item) 
 const columns: AdminTableColumn<Order>[] = [
   { key: "orderNo", label: "订单" }, { key: "productName", label: "商品" }, { key: "quantity", label: "数量" }, { key: "deliveryType", label: "发货方式" }, { key: "contactValue", label: "联系方式" }, { key: "paymentProviderName", label: "收款渠道" }, { key: "amount", label: "金额" }, { key: "delivery", label: "发货" }, { key: "status", label: "订单状态" }, { key: "createdAt", label: "创建时间" },
 ];
-const orders = ref<Order[]>([]); const detail = ref<Detail | null>(null); const detailOpen = ref(false); const loading = ref(false); const delivering = ref(false); const replenishingOrderId = ref<number | null>(null); const replenishDialogOpen = ref(false); const replenishTarget = ref<Order | null>(null); const page = ref(1); const pageSize = ref(10); const total = ref(0); const deliveryOpen = ref(false); const deliveryOrderId = ref<number | null>(null); const deliveryContent = ref("");
+const orders = ref<Order[]>([]);
+const sortedOrders = computed(() => [...orders.value].sort((a, b) => Number(b.awaitingConfirmation) - Number(a.awaitingConfirmation))); const detail = ref<Detail | null>(null); const detailOpen = ref(false); const loading = ref(false); const delivering = ref(false); const replenishingOrderId = ref<number | null>(null); const replenishDialogOpen = ref(false); const replenishTarget = ref<Order | null>(null); const page = ref(1); const pageSize = ref(10); const total = ref(0); const deliveryOpen = ref(false); const deliveryOrderId = ref<number | null>(null); const deliveryContent = ref("");
 const selectedIds = ref<string[]>([]); const actionDialogOpen = ref(false); const actionBusy = ref(false); const actionMode = ref<"DELETE_SELECTED" | "DELETE_FILTERED" | "CLOSE_PENDING">("DELETE_SELECTED");
 const appliedFilters = ref({ query: "", status: "" as "" | Order["status"], deliveryStatus: "" as "" | Order["deliveryStatus"], startDate: "", endDate: "", awaitingConfirmation: false });
 const filters = reactive<{ query: string; status: "" | Order["status"]; deliveryStatus: "" | Order["deliveryStatus"]; startDate: string; endDate: string; awaitingConfirmation: boolean }>({ query: "", status: "", deliveryStatus: "", startDate: "", endDate: "", awaitingConfirmation: false });
