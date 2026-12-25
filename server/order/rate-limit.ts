@@ -1,18 +1,22 @@
 import { appError } from "@/lib/app-error";
 
-export type OrderRequestAction = "QUERY" | "LONG_POLL" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID" | "CANCEL_ORDER";
+export type OrderRequestAction = "QUERY" | "QUERY_SHORT_CODE" | "LONG_POLL_SHORT_CODE" | "LONG_POLL" | "RESUME" | "RECOVERY" | "PREVIEW_DISCOUNT" | "CREATE_PAYMENT" | "CLAIM_PAID" | "CANCEL_ORDER";
 
 const WINDOW_MS = 60_000;
 const LIMITS = {
   // QUERY must cover 1s status polling on checkout/payment-result (60/min) plus
-  // manual refreshes; order lookup still requires orderNo + matching email/account.
+  // manual refreshes; full order numbers are 128-bit random so that is safe.
+  // QUERY_SHORT_CODE is the 6-character code anyone can type on the lookup
+  // page, so it is capped tight (15/min guest) against guessing; a real
+  // buyer needs one or two tries. LONG_POLL_SHORT_CODE covers the ~7/min
+  // re-hangs of a buyer watching their order found by short code.
   // LONG_POLL counts one hit per ~9s hang (~7/min per waiting tab), so 30/min
   // leaves room for several tabs without letting one IP pin many hangs.
   // RESUME 10/min: buyers legitimately re-open checkout / regenerate the QR
   // a few times (switch device, refresh, claim-then-check); 3/min locked
   // real buyers out. Order access still needs orderNo + email/account.
-  GUEST: { QUERY: 180, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
-  ACCOUNT: { QUERY: 240, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
+  GUEST: { QUERY: 180, QUERY_SHORT_CODE: 15, LONG_POLL_SHORT_CODE: 20, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
+  ACCOUNT: { QUERY: 240, QUERY_SHORT_CODE: 30, LONG_POLL_SHORT_CODE: 20, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
 } as const;
 
 function bytesToHex(bytes: Uint8Array) {

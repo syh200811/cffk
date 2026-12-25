@@ -6,6 +6,7 @@ import { appError } from "@/lib/app-error";
 import { formatMinor, isCurrencyCode } from "@/lib/money";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { enforceOrderRequestRateLimit } from "@/server/order/rate-limit";
+import { isOrderShortCode } from "@/lib/manual-qr";
 import { cancelOrderByBuyer, claimOrderPaid } from "@/server/order/service";
 import { waitForOrderChange } from "@/server/order/long-poll";
 import { telefuncAction } from "@/server/telefunc-action";
@@ -82,7 +83,7 @@ async function internalOnQueryOrder(input: {
   if (!context.env?.DB) appError("DATABASE_UNAVAILABLE");
   const userId = context.user?.id ?? null;
   await enforceOrderRequestRateLimit(context.env.DB, {
-    action: "QUERY",
+    action: isOrderShortCode(input.orderNo) ? "QUERY_SHORT_CODE" : "QUERY",
     userId,
     clientIp: context.clientIp,
   });
@@ -136,7 +137,7 @@ async function internalOnWaitOrderChange(input: {
   // One rate-limit hit per long-poll hang (~7/min per tab at the 9s cap),
   // not per internal DB check; LONG_POLL has its own 30/min allowance.
   await enforceOrderRequestRateLimit(context.env.DB, {
-    action: "LONG_POLL",
+    action: isOrderShortCode(input.orderNo) ? "LONG_POLL_SHORT_CODE" : "LONG_POLL",
     userId,
     clientIp: context.clientIp,
   });

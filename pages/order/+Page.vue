@@ -504,7 +504,7 @@ async function queryOrder(input: { orderNo: string; email?: string }) {
   try {
     const record = await runTelefunc(() => onQueryOrder(input), { notifyError: false });
     if (!record) {
-      error.value = input.email ? messages.value.guestOrders.lookup.notFound : messages.value.accountOrders.lookup.notFound;
+      error.value = messages.value.guestOrders.lookup.notFound;
       searchNotFound.value = true;
       return;
     }
@@ -550,7 +550,7 @@ async function cancelOrder() {
   cancelling.value = true;
   cancelError.value = null;
   try {
-    const cancelled = await runTelefunc(() => onCancelOrder(activeQuery.value!), { notifyError: false });
+    const cancelled = await runTelefunc(() => onCancelOrder({ orderNo: result.value!.orderNo, ...(activeQuery.value!.email ? { email: activeQuery.value!.email } : {}) }), { notifyError: false });
     confirmingCancel.value = false;
     applyOrder({ ...result.value, status: "CLOSED", cancelledAt: cancelled.cancelledAt });
   } catch (cause) { cancelError.value = userErrorMessage(cause, messages.value.checkout.cancel.failed); void refreshOrder(); } finally { cancelling.value = false; }
@@ -561,7 +561,7 @@ async function resumePayment() {
   if (!result.value || resumingPayment.value || !activeQuery.value) return;
   resumingPayment.value = true;
   try {
-    const payment = await runTelefunc(() => onResumeOrderPayment(activeQuery.value!), { notifyError: false });
+    const payment = await runTelefunc(() => onResumeOrderPayment({ orderNo: result.value!.orderNo, ...(activeQuery.value!.email ? { email: activeQuery.value!.email } : {}) }), { notifyError: false });
     if (payment.payment?.mode === "redirect" && payment.payment.url) {
       window.location.assign(payment.payment.url);
       return;

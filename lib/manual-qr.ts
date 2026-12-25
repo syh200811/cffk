@@ -8,3 +8,12 @@
 export function manualQrShortCode(orderNo: string): string {
   return orderNo.slice(-6).toUpperCase();
 }
+
+/** The 6-character code is the tail of the hex order number. */
+export function isOrderShortCode(value: string): boolean {
+  return /^[0-9A-Fa-f]{6}$/.test(value.trim());
+}
+
+export function normalizeOrderShortCode(value: string): string {
+  return value.trim().toUpperCase();
+}

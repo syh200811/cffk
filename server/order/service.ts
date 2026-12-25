@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { createDrizzleDb } from "@/database/drizzle";
 import { automaticDeliveryJob, customerAddress, discountCode, order, orderDelivery, productV2, productSku, supplierOrder } from "@/database/drizzle/schema";
 import { getProductSku } from "@/server/catalog/sku";
@@ -18,7 +18,7 @@ import { validateDiscountForItem, positiveInteger } from "@/server/discount/serv
 import { allocateCardsForPaidOrder, countAvailableCards } from "@/server/inventory/allocator";
 import { validateAddressId, validateAddressInput } from "@/server/address/validation";
 import { generateOrderNo } from "@/server/order/order-number";
-import { manualQrShortCode } from "@/lib/manual-qr";
+import { isOrderShortCode, manualQrShortCode, normalizeOrderShortCode } from "@/lib/manual-qr";
 import { PaymentLogService } from "@/server/payment/log-service";
 import type { AddressSnapshot, PaymentAddressInput } from "@/server/payment/types";
 import type { PaymentProviderKind } from "@/server/payment/registry";
@@ -636,9 +636,20 @@ export async function claimOrderPaid(database: D1Database, orderNo: string, owne
 export async function getOrderForQuery(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<QueriedOrder | null> {
   const normalizedOrderNo = orderNo.trim();
   if (!normalizedOrderNo) return null;
-  const access = orderAccessCondition(ownerUserId, email);
   const db = createDrizzleDb(database);
-  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt, contactType: order.contactType, contactValue: order.contactValue, buyerNote: order.buyerNote }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
+  const fields = { id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt, contactType: order.contactType, contactValue: order.contactValue, buyerNote: order.buyerNote };
+  // Buyers only ever see the 6-character order code big on the payment
+  // page, so that code alone must find the order — logged in or not, no
+  // email needed. The telefunc layer rate-limits short-code lookups much
+  // tighter than full-order-number polling to keep guessing impractical.
+  // Suffix collisions across orders are vanishingly rare; if one ever
+  // happens the most recent order wins.
+  const [record] = isOrderShortCode(normalizedOrderNo)
+    ? await db.select(fields).from(order)
+        .where(sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(normalizedOrderNo)}`)
+        .orderBy(desc(order.createdAt), desc(order.id)).limit(1)
+    : await db.select(fields).from(order)
+        .where(and(eq(order.orderNo, normalizedOrderNo), orderAccessCondition(ownerUserId, email))).limit(1);
   if (!record) return null;
   const currency = isCurrencyCode(record.currency) ? record.currency : BASE_CURRENCY;
   const deliveries = await db.select({ contentSnapshot: orderDelivery.contentSnapshot }).from(orderDelivery).where(and(eq(orderDelivery.orderId, record.id), eq(orderDelivery.status, "SUCCESS"))).orderBy(asc(orderDelivery.id));

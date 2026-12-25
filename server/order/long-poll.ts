@@ -1,7 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { createDrizzleDb } from "@/database/drizzle";
 import { order } from "@/database/drizzle/schema";
 import { orderVersion } from "@/lib/order-progress";
+import { isOrderShortCode, normalizeOrderShortCode } from "@/lib/manual-qr";
 import { getOrderForQuery, orderAccessCondition } from "@/server/order/service";
 
 /**
@@ -67,7 +68,10 @@ async function queryOrderSnapshot(
       ) end`,
     })
     .from(order)
-    .where(and(eq(order.orderNo, input.orderNo), orderAccessCondition(input.userId, input.email)))
+    .where(isOrderShortCode(input.orderNo)
+      ? sql`upper(substr(${order.orderNo}, -6)) = ${normalizeOrderShortCode(input.orderNo)}`
+      : and(eq(order.orderNo, input.orderNo), orderAccessCondition(input.userId, input.email)))
+    .orderBy(desc(order.createdAt), desc(order.id))
     .limit(1);
   if (!record) return null;
   return {
