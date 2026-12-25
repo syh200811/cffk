@@ -13,7 +13,7 @@ import { parseThirdPartyProviderConfig } from "@/server/push/third-party-provide
 import { parseTelegramProviderConfig } from "@/server/push/telegram-provider";
 import type { PushScene as PushLogScene } from "./types";
 
-export type PushScene = "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
+export type PushScene = "CLAIMED" | "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
 export type PushChannel = "EMAIL" | "WECHAT" | "TELEGRAM";
 export type PushMessageType = "NORMAL" | "ADMIN";
 export type PushStatus = "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | "SKIPPED" | "EXHAUSTED";
@@ -24,12 +24,13 @@ type SaveInput = { policies: Policy[] };
 const pushChannels = new Set<PushChannel>(["EMAIL", "WECHAT", "TELEGRAM"]);
 const pushMessageTypes = new Set<PushMessageType>(["NORMAL", "ADMIN"]);
 
-const pushLogScenes = new Set<PushLogScene>(["TEST", "EMAIL_VERIFICATION", "PASSWORD_RESET", "GUEST_ORDER_RECOVERY", "ORDER_PAID", "DELIVERY_SUCCESS", "DELIVERY_FAILED", "PAYMENT_EXCEPTION"]);
+const pushLogScenes = new Set<PushLogScene>(["TEST", "CLAIMED", "EMAIL_VERIFICATION", "PASSWORD_RESET", "GUEST_ORDER_RECOVERY", "ORDER_PAID", "DELIVERY_SUCCESS", "DELIVERY_FAILED", "PAYMENT_EXCEPTION"]);
 const pushStatuses = new Set<PushStatus>(["PENDING", "PROCESSING", "SUCCESS", "FAILED", "SKIPPED", "EXHAUSTED"]);
 
 const defaultPolicies: Policy[] = [
   { messageType: "NORMAL", scene: "ORDER_PAID", channels: ["EMAIL"], isEnabled: true },
   { messageType: "NORMAL", scene: "DELIVERY_SUCCESS", channels: ["EMAIL"], isEnabled: true },
+  { messageType: "ADMIN", scene: "CLAIMED", channels: ["EMAIL"], isEnabled: true },
   { messageType: "ADMIN", scene: "ORDER_PAID", channels: [], isEnabled: true },
   { messageType: "ADMIN", scene: "DELIVERY_SUCCESS", channels: ["EMAIL"], isEnabled: true },
   { messageType: "ADMIN", scene: "DELIVERY_FAILED", channels: ["EMAIL"], isEnabled: true },
@@ -54,9 +55,13 @@ async function channelAvailability(db: ReturnType<typeof requireAdmin>["db"]) {
   let emailConfigured = false;
   const emailProvider = providers.find((item) => item.channel === "EMAIL");
   try { emailConfigured = Boolean(emailProvider && ["cloudflare", "api", "smtp"].includes(parseEmailProviderConfig(emailProvider.configJson).kind)); } catch { /* Invalid configuration is unavailable. */ }
-  const templateScenes = new Set(templates.filter((item) => item.scene !== "TEST").filter((item) => {
+  const templateScenes = new Set<string>(templates.filter((item) => item.scene !== "TEST").filter((item) => {
     try { parseEmailTemplateConfig(item.templateJson); return emailTemplateDefinitions.some((definition) => definition.scene === item.scene); } catch { return false; }
   }).map((item) => item.scene));
+  // Scenes with a built-in template (CLAIMED) render without a seeded row.
+  for (const definition of emailTemplateDefinitions) {
+    if (definition.defaultTemplate) templateScenes.add(definition.scene);
+  }
   const wechatConfigured = providers.some((item) => {
     try { return item.channel === "WECHAT" && Boolean(parseThirdPartyProviderConfig(item.configJson)); } catch { return false; }
   });
@@ -86,7 +91,11 @@ async function internalOnGetPushConfig() {
 async function internalOnSavePushConfig(input: SaveInput) {
   if (!Array.isArray(input?.policies)) appError("PUSH_POLICY_INVALID");
   const expected = new Set(defaultPolicies.map(key));
-  if (input.policies.length !== expected.size || input.policies.some((policy) => !expected.has(key(policy)) || typeof policy.isEnabled !== "boolean" || !Array.isArray(policy.channels))) appError("PUSH_POLICY_INVALID");
+  // Accept a subset so an admin page that predates a scene (e.g. CLAIMED)
+  // can still save; omitted scenes keep their stored/default policy.
+  if (!input.policies.length || input.policies.length > expected.size
+    || new Set(input.policies.map(key)).size !== input.policies.length
+    || input.policies.some((policy) => !expected.has(key(policy)) || typeof policy.isEnabled !== "boolean" || !Array.isArray(policy.channels))) appError("PUSH_POLICY_INVALID");
   for (const policy of input.policies) {
     const channels = [...new Set(policy.channels)];
     if (channels.some((channel) => channel !== "EMAIL" && channel !== "WECHAT" && channel !== "TELEGRAM")) appError("PUSH_POLICY_INVALID");
@@ -96,7 +105,7 @@ async function internalOnSavePushConfig(input: SaveInput) {
   const { db } = requireAdmin();
   const now = new Date();
 
-  for (const policy of input.policies) await db.insert(pushPolicy).values({ ...policy, channelsJson: JSON.stringify(policy.channels), createdAt: now, updatedAt: now }).onConflictDoUpdate({ target: [pushPolicy.messageType, pushPolicy.scene], set: { channelsJson: JSON.stringify(policy.channels), isEnabled: policy.isEnabled, updatedAt: now } });
+  for (const policy of input.policies) await db.insert(pushPolicy).values({ ...policy, scene: policy.scene as typeof pushPolicy.$inferInsert.scene, channelsJson: JSON.stringify(policy.channels), createdAt: now, updatedAt: now }).onConflictDoUpdate({ target: [pushPolicy.messageType, pushPolicy.scene], set: { channelsJson: JSON.stringify(policy.channels), isEnabled: policy.isEnabled, updatedAt: now } });
   return getPushConfig(db);
 }
 
@@ -149,7 +158,7 @@ async function internalOnGetPushLogs(input?: { page?: number; pageSize?: number;
   if (from && Number.isNaN(from.getTime())) appError("PUSH_LOG_DATE_INVALID");
   if (to && Number.isNaN(to.getTime())) appError("PUSH_LOG_DATE_INVALID");
   if (from && to && from >= to) appError("PUSH_LOG_DATE_INVALID");
-  const conditions = [...(input?.status ? [eq(pushLog.status, input.status)] : []), ...(input?.channel ? [eq(pushLog.channel, input.channel)] : []), ...(input?.messageType ? [eq(pushLog.messageType, input.messageType)] : []), ...(input?.scene ? [eq(pushLog.scene, input.scene)] : []), ...(typeof input?.orderId === "number" ? [eq(pushLog.orderId, input.orderId)] : []), ...(orderNo ? [like(order.orderNo, `%${orderNo}%`)] : []), ...(from ? [gte(pushLog.createdAt, from)] : []), ...(to ? [lt(pushLog.createdAt, to)] : [])];
+  const conditions = [...(input?.status ? [eq(pushLog.status, input.status)] : []), ...(input?.channel ? [eq(pushLog.channel, input.channel)] : []), ...(input?.messageType ? [eq(pushLog.messageType, input.messageType)] : []), ...(input?.scene ? [eq(pushLog.scene, input.scene as typeof pushLog.$inferSelect.scene)] : []), ...(typeof input?.orderId === "number" ? [eq(pushLog.orderId, input.orderId)] : []), ...(orderNo ? [like(order.orderNo, `%${orderNo}%`)] : []), ...(from ? [gte(pushLog.createdAt, from)] : []), ...(to ? [lt(pushLog.createdAt, to)] : [])];
   const where = conditions.length ? and(...conditions) : undefined;
   const [logs, total, queued] = await Promise.all([
     db.select({ id: pushLog.id, orderId: pushLog.orderId, channelConfigId: pushLog.channelConfigId, idempotencyKey: pushLog.idempotencyKey, messageType: pushLog.messageType, channel: pushLog.channel, provider: pushLog.provider, scene: pushLog.scene, recipient: pushLog.recipient, subject: pushLog.subject, status: pushLog.status, attemptCount: pushLog.attemptCount, messageId: pushLog.messageId, error: pushLog.error, triggeredBy: pushLog.triggeredBy, createdAt: pushLog.createdAt, updatedAt: pushLog.updatedAt, orderNo: order.orderNo }).from(pushLog).leftJoin(order, eq(pushLog.orderId, order.id)).where(where).orderBy(desc(pushLog.createdAt), desc(pushLog.id)).limit(pageSize).offset((page - 1) * pageSize),

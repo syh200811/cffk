@@ -124,6 +124,20 @@ function categoryNameMap(item: { slug: string | null; name: string; translations
   };
 }
 
+/**
+ * Homepage-card aggregation across a product's SKUs: the card shows the
+ * cheapest SKU price and the summed stock, so a sold-out first SKU does not
+ * hide stock (or a lower price) sitting on another SKU. Any unlimited SKU
+ * (null stock) makes the whole product unlimited.
+ */
+function aggregateSkuCardFields<T extends { priceMinor: number; availableStock: number | null }>(skus: readonly T[]) {
+  const cheapest = skus.reduce((best, sku) => (sku.priceMinor < best.priceMinor ? sku : best), skus[0]!);
+  const availableStock = skus.some((sku) => sku.availableStock === null)
+    ? null
+    : skus.reduce((sum, sku) => sum + (sku.availableStock ?? 0), 0);
+  return { cheapest, availableStock };
+}
+
 export async function getPublicProductDetail(database: D1Database, slug: string): Promise<PublicProductDetail | null> {
   const normalizedSlug = slug.trim().toLowerCase();
   if (!normalizedSlug) return null;
@@ -209,6 +223,7 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
   });
   const primary = skus[0];
   if (!primary) return null;
+  const cardFields = aggregateSkuCardFields(skus);
   const isSupplierProduct = skuRows.every((sku) => sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER");
   const soldCount = !isSupplierProduct && item.showSoldCount === true
     ? (soldCountMap.get(item.id) ?? 0)
@@ -260,15 +275,15 @@ export async function getPublicProductDetail(database: D1Database, slug: string)
     customFieldsVersion: customFieldsFingerprint(customFields),
     paymentProviderIds: parseProductPaymentProviderIds(item.paymentProviderIdsJson),
     categoryName: item.categoryName === null ? null : categoryNameMap({ slug: item.categorySlug, name: item.categoryName, translationsJson: item.categoryTranslationsJson }),
-    price: primary.price,
-    priceMinor: primary.priceMinor,
-    originalPrice: primary.originalPrice,
-    originalPriceMinor: primary.originalPriceMinor,
+    price: cardFields.cheapest.price,
+    priceMinor: cardFields.cheapest.priceMinor,
+    originalPrice: cardFields.cheapest.originalPrice,
+    originalPriceMinor: cardFields.cheapest.originalPriceMinor,
     soldCount,
     currency: primary.currency,
     deliveryType: primary.deliveryType,
     physicalStock: primary.physicalStock,
-    availableStock: primary.availableStock,
+    availableStock: cardFields.availableStock,
     minBuy: primary.minBuy,
     maxBuy: primary.maxBuy,
     skus,
@@ -349,14 +364,20 @@ async function queryPublicCatalog(database: D1Database): Promise<PublicCatalog> 
       .orderBy(asc(productSku.sort), asc(productSku.id))
     : [];
   const primaryByProduct = new Map<number, typeof skuRows[number]>();
-  for (const sku of skuRows) if (!primaryByProduct.has(sku.productId)) primaryByProduct.set(sku.productId, sku);
+  const skusByProduct = new Map<number, Array<typeof skuRows[number]>>();
+  for (const sku of skuRows) {
+    if (!primaryByProduct.has(sku.productId)) primaryByProduct.set(sku.productId, sku);
+    const group = skusByProduct.get(sku.productId);
+    if (group) group.push(sku);
+    else skusByProduct.set(sku.productId, [sku]);
+  }
   const site = await getSiteSettings(database);
   const currency = storeCurrency(site);
   const exchangeRate = storeExchangeRate(site);
   const cardSkuIds = skuRows.filter((sku) => sku.deliveryType === "CARD_AUTO").map((sku) => sku.id);
   const soldCountProductIds = products.flatMap((item) => {
-    const sku = primaryByProduct.get(item.id);
-    if (!sku || sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER") return [];
+    const skus = skusByProduct.get(item.id);
+    if (!skus?.length || skus.every((sku) => sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER")) return [];
     return item.showSoldCount === true ? [item.id] : [];
   });
   const [cardStockRows, soldCountByProductId] = await Promise.all([
@@ -390,12 +411,22 @@ async function queryPublicCatalog(database: D1Database): Promise<PublicCatalog> 
       : []),
     products: orderedProducts.flatMap((item) => {
       const sku = primaryByProduct.get(item.id);
-      if (!sku) return [];
-      const isSupplierSku = sku.fulfillmentSource === "SUPPLIER" || sku.deliveryType === "SUPPLIER";
+      const productSkus = skusByProduct.get(item.id);
+      if (!sku || !productSkus?.length) return [];
+      const isSupplierProduct = productSkus.every((entry) => entry.fulfillmentSource === "SUPPLIER" || entry.deliveryType === "SUPPLIER");
       const translations = readContentTranslations(item.translationsJson, PRODUCT_TRANSLATION_FIELDS);
-      const priceMinor = convertFromBaseMinor(sku.price, currency, exchangeRate);
-      const originalPriceMinor = !isSupplierSku && sku.originalPrice !== null
-        ? convertFromBaseMinor(sku.originalPrice, currency, exchangeRate)
+      // Card price = cheapest SKU; card stock = sum over SKUs (any
+      // unlimited SKU makes the product unlimited). Original price follows
+      // the cheapest SKU so the strikethrough matches the shown price.
+      const cardFields = aggregateSkuCardFields(productSkus.map((entry) => ({
+        entry,
+        priceMinor: convertFromBaseMinor(entry.price, currency, exchangeRate),
+        availableStock: entry.deliveryType === "CARD_AUTO" ? cardStockBySkuId.get(entry.id) ?? 0 : entry.deliveryType === "SUPPLIER" ? null : entry.physicalStock,
+      })));
+      const cheapest = cardFields.cheapest.entry;
+      const priceMinor = cardFields.cheapest.priceMinor;
+      const originalPriceMinor = cheapest.fulfillmentSource !== "SUPPLIER" && cheapest.deliveryType !== "SUPPLIER" && cheapest.originalPrice !== null
+        ? convertFromBaseMinor(cheapest.originalPrice, currency, exchangeRate)
         : null;
       return [{
         id: item.id,
@@ -409,11 +440,11 @@ async function queryPublicCatalog(database: D1Database): Promise<PublicCatalog> 
         priceMinor,
         originalPrice: originalPriceMinor !== null ? formatMinor(originalPriceMinor, currency) : null,
         originalPriceMinor,
-        soldCount: !isSupplierSku && item.showSoldCount === true ? (soldCountByProductId.get(item.id) ?? 0) : null,
+        soldCount: !isSupplierProduct && item.showSoldCount === true ? (soldCountByProductId.get(item.id) ?? 0) : null,
         currency,
         deliveryType: sku.deliveryType,
-        physicalStock: sku.physicalStock,
-        availableStock: sku.deliveryType === "CARD_AUTO" ? cardStockBySkuId.get(sku.id) ?? 0 : sku.deliveryType === "SUPPLIER" ? null : sku.physicalStock,
+        physicalStock: cardFields.availableStock,
+        availableStock: cardFields.availableStock,
         minBuy: sku.minBuy,
         maxBuy: sku.maxBuy,
       }];

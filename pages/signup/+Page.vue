@@ -23,6 +23,7 @@
               <Field :data-invalid="errors.length > 0">
                 <FieldLabel for="signup-username">{{ messages.auth.signup.username }}</FieldLabel>
                 <Input id="signup-username" v-bind="componentField" autocomplete="username" :aria-invalid="errors.length > 0" />
+                <p class="text-xs text-muted-foreground">{{ messages.auth.signup.usernameHint }}</p>
                 <FieldError v-if="errors.length" :errors="errors" />
               </Field>
             </VeeField>
@@ -30,6 +31,7 @@
               <Field :data-invalid="errors.length > 0">
                 <FieldLabel for="signup-password">{{ messages.auth.signup.password }}</FieldLabel>
                 <Input id="signup-password" v-bind="componentField" type="password" autocomplete="new-password" :aria-invalid="errors.length > 0" />
+                <p class="text-xs text-muted-foreground">{{ messages.auth.signup.passwordHint }}</p>
                 <FieldError v-if="errors.length" :errors="errors" />
               </Field>
             </VeeField>

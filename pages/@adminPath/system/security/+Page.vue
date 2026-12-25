@@ -27,12 +27,12 @@
 
       <div v-if="status" class="min-w-0">
         <section v-if="activeSection === 'two-factor'" aria-labelledby="two-factor-title" class="grid gap-6">
-          <div><h2 id="two-factor-title" class="text-xl font-semibold tracking-normal">双重认证</h2><p class="mt-1 text-sm text-muted-foreground">启用后，管理员使用邮箱和密码登录时还必须提供验证器 App 的验证码。</p></div>
+          <div><h2 id="two-factor-title" class="text-xl font-semibold tracking-normal">双重认证</h2><p class="mt-1 text-sm text-muted-foreground">启用后，管理员登录时除了密码还必须提供验证器 App 的验证码。</p></div>
           <Alert :class="status.twoFactorEnabled ? undefined : 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'">
             <ShieldCheckIcon v-if="status.twoFactorEnabled" class="size-4" />
             <ShieldAlertIcon v-else class="size-4" />
             <AlertTitle>{{ status.twoFactorEnabled ? "双重认证已启用" : "双重认证未启用" }}</AlertTitle>
-            <AlertDescription :class="status.twoFactorEnabled ? undefined : 'text-orange-600 dark:text-orange-400'">{{ status.twoFactorEnabled ? `账号 ${status.email} 受验证器 App 保护。` : "建议在生产环境中启用，并妥善保存恢复代码。" }}</AlertDescription>
+            <AlertDescription :class="status.twoFactorEnabled ? undefined : 'text-orange-600 dark:text-orange-400'">{{ status.twoFactorEnabled ? `账号 ${displayContactValue(status.email) ?? status.email} 受验证器 App 保护。` : "建议在生产环境中启用，并妥善保存恢复代码。" }}</AlertDescription>
           </Alert>
 
           <template v-if="!status.twoFactorEnabled">
@@ -108,6 +108,7 @@ import { Switch } from "@/components/ui/switch";
 import { authClient } from "@/lib/auth-client";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
 import { onGetSecurityStatus, onSetCheckoutTurnstileEnabled } from "@/server/security/admin.telefunc";
+import { displayContactValue } from "@/lib/username-account";
 
 const sections = [
   { value: "two-factor", label: "双重认证" },

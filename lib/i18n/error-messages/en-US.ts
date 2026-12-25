@@ -30,7 +30,6 @@ export const enUSErrorMessages: Record<string, string> = {
   SITE_FOOTER_CODE_FORBIDDEN_TAG: "Footer code cannot contain html, head, body, or doctype document structure tags.",
   SITE_TIMEZONE_INVALID: "The site timezone is invalid.",
   SITE_SETTINGS_NOT_FOUND: "Site settings were not found.",
-  REGISTRATION_EMAIL_REQUIRED: "Configure and enable an email channel before turning on registration.",
 
   ADMIN_NOT_FOUND: "The administrator account does not exist.",
   ADMIN_SELF_STATUS_CHANGE_FORBIDDEN: "You cannot disable your own administrator access.",
@@ -127,6 +126,8 @@ export const enUSErrorMessages: Record<string, string> = {
   DISCOUNT_MAX_USES_INVALID: "The usage limit must be a positive integer.",
   DISCOUNT_EXPIRES_AT_INVALID: "Invalid expiration time.",
   DISCOUNT_NOT_FOUND: "The discount code does not exist.",
+  DISCOUNT_SCOPE_REQUIRED: "No products selected: pick at least one product, or explicitly turn on \u201call products\u201d before saving.",
+  DISCOUNT_PRODUCT_NOT_FOUND: "Some selected products no longer exist. Pick the products again before saving.",
 
   EMAIL_PROVIDER_INVALID: "The email provider configuration is invalid. Check the required fields.",
   EMAIL_PROVIDER_NAME_REQUIRED: "Enter the email provider name.",
@@ -293,6 +294,9 @@ export const enUSErrorMessages: Record<string, string> = {
   ORDER_NOT_PAYABLE: "The order is in a state that cannot resume payment.",
   ORDER_NOT_CANCELLABLE: "This order can no longer be cancelled.",
   ORDER_CLAIMED_PAID_CANNOT_CANCEL: "You already declared payment, so this order cannot be cancelled here. Contact support to cancel.",
+  ORDER_CLAIMED_PAID: "You already declared payment. The seller is confirming; do not pay again.",
+  PLACEHOLDER_EMAIL_USERNAME_MISMATCH: "Invalid account format. Check and try again.",
+  PLACEHOLDER_EMAIL_NOT_ALLOWED: "That email cannot be used. Use another one.",
   ORDER_PAYMENT_EXCEPTION: "The order payment state is inconsistent. Verify the payment records first.",
   ORDER_ALREADY_DELIVERED: "The order is already delivered. No further action is needed.",
   ORDER_CANNOT_CLOSE: "The order is in a state that cannot be closed.",

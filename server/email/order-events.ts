@@ -5,7 +5,7 @@ import { dispatchPush, orderPushVariables } from "@/server/push/service";
 import { pushDispatchHandled } from "@/server/push/types";
 
 type EmailRuntime = Record<string, unknown>;
-type OrderScene = "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
+type OrderScene = "CLAIMED" | "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
 const EVENT_LEASE_MS = 5 * 60 * 1000;
 
 export async function enqueueOrderEvent(database: D1Database, input: { eventKey: string; orderId: number; scene: OrderScene; errorMessage?: string }) {
@@ -13,7 +13,8 @@ export async function enqueueOrderEvent(database: D1Database, input: { eventKey:
   await createDrizzleDb(database).insert(orderEvent).values({
     eventKey: input.eventKey,
     orderId: input.orderId,
-    scene: input.scene,
+    // Schema scene enum lags OrderScene (no CLAIMED yet); column is plain text.
+    scene: input.scene as typeof orderEvent.$inferInsert.scene,
     errorMessage: input.errorMessage ?? null,
     status: "PENDING",
     attemptCount: 0,
@@ -29,12 +30,15 @@ async function dispatchEvent(database: D1Database, runtime: EmailRuntime, event:
   if (!orderPayload) throw new Error("ORDER_PUSH_VARIABLES_UNAVAILABLE");
   const variables = { ...orderPayload.variables, ...(event.errorMessage ? { errorMessage: event.errorMessage } : {}) };
   const source = `order-event:${event.id}`;
-  if (event.scene === "DELIVERY_FAILED" || event.scene === "PAYMENT_EXCEPTION") {
-    return dispatchPush(database, runtime, { scene: event.scene, messageType: "ADMIN", orderId: event.orderId, variables, locale: "zh-CN", source });
+  const scene = event.scene as OrderScene;
+  // CLAIMED ("我已付款") is a merchant to-do, like delivery failures:
+  // ADMIN only, never a buyer-facing message.
+  if (scene === "CLAIMED" || scene === "DELIVERY_FAILED" || scene === "PAYMENT_EXCEPTION") {
+    return dispatchPush(database, runtime, { scene, messageType: "ADMIN", orderId: event.orderId, variables, locale: "zh-CN", source });
   }
   return (await Promise.all([
-    dispatchPush(database, runtime, { scene: event.scene, messageType: "NORMAL", orderId: event.orderId, variables, locale: orderPayload.locale, source }),
-    dispatchPush(database, runtime, { scene: event.scene, messageType: "ADMIN", orderId: event.orderId, variables, locale: "zh-CN", source }),
+    dispatchPush(database, runtime, { scene, messageType: "NORMAL", orderId: event.orderId, variables, locale: orderPayload.locale, source }),
+    dispatchPush(database, runtime, { scene, messageType: "ADMIN", orderId: event.orderId, variables, locale: "zh-CN", source }),
   ])).flat();
 }
 

@@ -1,12 +1,11 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { telefuncAction } from "@/server/telefunc-action";
 
-import { productSku, productV2, pushChannelConfig, siteSetting } from "@/database/drizzle/schema";
+import { productSku, productV2, siteSetting } from "@/database/drizzle/schema";
 import { appError } from "@/lib/app-error";
 import { BASE_CURRENCY, convertFromBaseMinor, currencyLabel, formatMinor, isCurrencyCode, parseExchangeRate } from "@/lib/money";
 import { validateSiteSettingsInput, type SiteSettingsInput } from "@/lib/validators/site";
 import { SITE_TRANSLATION_FIELDS, normalizeContentTranslations, readContentTranslations, serializeContentTranslations, type ContentTranslationLocale, type ContentTranslations } from "@/lib/content-translations";
-import { isValidEmailProviderConfig } from "@/server/push/provider-definitions";
 import { requireAdmin } from "@/server/telefunc-context";
 import { getSiteSettings, invalidateSiteSettings } from "./public-settings";
 
@@ -35,14 +34,8 @@ function normalizeSiteTranslations(input: unknown) {
 async function internalOnSaveSiteSettings(input: SiteSettingsInput) {
   const { database, db } = requireAdmin();
   const values = validateSiteSettingsInput(input);
-  if (values.registrationEnabled) {
-    const enabledEmailProviders = await db
-      .select({ provider: pushChannelConfig.provider, configJson: pushChannelConfig.configJson })
-      .from(pushChannelConfig)
-      .where(and(eq(pushChannelConfig.channel, "EMAIL"), eq(pushChannelConfig.isEnabled, true)));
-    const hasEnabledEmail = enabledEmailProviders.some((row) => isValidEmailProviderConfig(row.provider, row.configJson));
-    if (!hasEnabledEmail) appError("REGISTRATION_EMAIL_REQUIRED");
-  }
+  // Registration is username + password (no email), so saving settings must
+  // not require an email channel just because registration is enabled.
   const now = new Date();
   const translationsJson = serializeContentTranslations(normalizeSiteTranslations(input.translations), SITE_TRANSLATION_FIELDS);
   const [record] = await db

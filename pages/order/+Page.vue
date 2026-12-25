@@ -109,22 +109,23 @@
                 <div><dt class="text-xs text-muted-foreground">{{ messages.guestOrders.detail.paymentStatus }}</dt><dd class="mt-1 font-medium">{{ paymentStatusLabel(result.paymentStatus) }}</dd></div>
                 <div><dt class="text-xs text-muted-foreground">{{ messages.guestOrders.detail.deliveryStatus }}</dt><dd class="mt-1 font-medium">{{ deliveryStatusLabel(result.deliveryStatus) }}</dd></div>
               </dl>
-
-
+              <p class="text-xs text-muted-foreground">{{ messages.common.orderedAt }}：{{ formatOrderedAt(result.createdAt) }}</p><p v-if="result.contactValue" class="text-xs text-muted-foreground">{{ messages.common.contact }}：{{ result.contactValue }}</p><p v-if="result.buyerNote" class="text-xs text-muted-foreground">{{ messages.common.buyerNote }}：{{ result.buyerNote }}</p>
+              <OrderProgress v-if="showProgress" :order="result" />
+              <p v-if="connectionLost" class="rounded-md border border-destructive/40 bg-destructive/5 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{{ messages.common.connectionLost }}</p>
 
               <div class="flex flex-wrap items-center gap-2 border-t pt-4">
                 <span class="text-xs text-muted-foreground">{{ messages.common.orderCode }}</span>
                 <span class="font-mono text-lg font-bold tracking-[0.15em]">{{ result.shortCode }}</span>
                 <Button size="sm" variant="outline" @click="copyText(result.shortCode, 'code')">{{ copied === 'code' ? messages.common.copied : messages.common.copy }}</Button>
               </div>
-              <div v-if="result.deliveries.length" class="min-w-0 border-t pt-6">
+              <div v-if="result.deliveries.length && !showProgress" class="min-w-0 border-t pt-6">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <p class="font-medium">{{ messages.guestOrders.detail.deliveryContents }}</p>
                   <Button size="sm" variant="outline" @click="copyText(result.deliveries.join('\n'), 'delivery')">{{ copied === 'delivery' ? messages.common.copied : messages.common.copyDelivery }}</Button>
                 </div>
                 <pre class="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-4 font-mono text-base leading-7">{{ result.deliveries.join("\n") }}</pre>
               </div>
-              <Alert v-else-if="result.paymentStatus === 'PAID'">
+              <Alert v-else-if="result.paymentStatus === 'PAID' && !showProgress">
                 <AlertTitle>{{ messages.guestOrders.detail.awaitingDeliveryTitle }}</AlertTitle>
                 <AlertDescription>{{ messages.guestOrders.detail.awaitingDeliveryDescription }}</AlertDescription>
               </Alert>
@@ -133,8 +134,22 @@
               <Alert class="flex-1 text-left"><AlertTitle>{{ messages.common.closedOrderTitle }}</AlertTitle><AlertDescription>{{ messages.common.closedOrderDescription }}</AlertDescription></Alert>
               <Button as-child class="shrink-0"><a href="/">{{ messages.common.backHome }}</a></Button>
             </CardFooter>
-            <CardFooter v-else-if="result.paymentStatus === 'UNPAID'" class="justify-end border-t pt-5">
-              <Button v-if="isFaceToFacePayment" as-child><a :href="`/checkout?orderNo=${encodeURIComponent(result.orderNo)}`">{{ messages.guestOrders.payment.goToPayment }}</a></Button><Button v-else :disabled="resumingPayment" @click="resumePayment">{{ resumingPayment ? messages.guestOrders.payment.generating : messages.guestOrders.payment.resume }}</Button>
+            <CardFooter v-else-if="result.paymentStatus === 'UNPAID' && !result.buyerClaimedPaidAt" class="flex-col items-stretch gap-3 border-t pt-5">
+              <p v-if="canCancel" class="text-center text-xs font-medium text-amber-600 dark:text-amber-400">{{ countdownLabel }}</p>
+              <template v-if="confirmingCancel">
+                <p class="text-center text-sm font-medium">{{ messages.checkout.cancel.confirmTitle }}</p>
+                <div class="flex gap-2">
+                  <Button variant="destructive" class="flex-1" :disabled="cancelling" @click="cancelOrder">{{ cancelling ? messages.checkout.cancel.cancelling : messages.checkout.cancel.confirm }}</Button>
+                  <Button variant="outline" class="flex-1" :disabled="cancelling" @click="confirmingCancel = false">{{ messages.checkout.cancel.keep }}</Button>
+                </div>
+              </template>
+              <div v-else class="flex flex-col gap-2 sm:flex-row">
+                <Button v-if="canCancel" variant="outline" class="flex-1 text-muted-foreground" @click="confirmingCancel = true">{{ messages.checkout.cancel.button }}</Button>
+                <Button v-if="isFaceToFacePayment" as-child class="flex-1"><a :href="`/checkout?orderNo=${encodeURIComponent(result.orderNo)}`">{{ messages.guestOrders.payment.goToPayment }}</a></Button>
+                <Button v-else class="flex-1" :disabled="resumingPayment" @click="resumePayment">{{ resumingPayment ? messages.guestOrders.payment.generating : messages.guestOrders.payment.resume }}</Button>
+              </div>
+              <p v-if="canCancel" class="text-center text-xs text-muted-foreground">{{ messages.checkout.cancel.hint }}</p>
+              <p v-if="cancelError" class="text-center text-xs font-medium text-destructive">{{ cancelError }}</p>
             </CardFooter>
           </Card>
 
@@ -207,6 +222,10 @@ import PublicNav from "@/components/storefront/PublicNav.vue";
 import OrderList from "@/components/storefront/OrderList.vue";
 import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";
 import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
+import OrderProgress from "@/components/storefront/OrderProgress.vue";
+import { startOrderLongPoll } from "@/lib/order-long-poll";
+import { shouldPollOrder } from "@/lib/order-progress";
+import { canBuyerCancelOrder, orderAutoCloseRemainingMs } from "@/lib/order-state";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -223,7 +242,7 @@ import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 import { useTurnstile } from "@/lib/use-turnstile";
 import { errorCode } from "@/lib/app-error";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
-import { onQueryOrder, onResumeOrderPayment, type PublicOrder } from "@/server/order/public.telefunc";
+import { onCancelOrder, onQueryOrder, onResumeOrderPayment, onWaitOrderChange, type PublicOrder } from "@/server/order/public.telefunc";
 import { onSendGuestOrderRecoveryCode, onVerifyGuestOrderRecoveryCode } from "@/server/order/recovery.telefunc";
 
 
@@ -252,7 +271,7 @@ async function copyText(text: string, kind: "code" | "delivery") {
     await navigator.clipboard.writeText(text);
     copied.value = kind;
     setTimeout(() => { if (copied.value === kind) copied.value = null; }, 2000);
-  } catch { /* Clipboard may be unavailable; the text stays visible. */ }
+  } catch { toast.error(messages.value.common.copyFailed); }
 }
 const guestGroups = ref<GuestGroup[]>([]);
 const orderSidebar = ref<HTMLElement | null>(null);
@@ -286,6 +305,27 @@ function startRecoveryCooldown() {
 }
 
 const isFaceToFacePayment = computed(() => result.value?.paymentChannel === "face_to_face");
+const showProgress = computed(() => Boolean(result.value && result.value.status !== "CLOSED" && result.value.status !== "FAILED" && (result.value.buyerClaimedPaidAt || result.value.paymentStatus === "PAID")));
+const connectionLost = ref(false);
+const confirmingCancel = ref(false);
+const cancelling = ref(false);
+const cancelError = ref<string | null>(null);
+const nowMs = ref(Date.now());
+let countdownTimer: ReturnType<typeof setInterval> | undefined;
+let stopWatch: (() => void) | undefined;
+const canCancel = computed(() => Boolean(result.value && canBuyerCancelOrder(result.value)));
+const countdownLabel = computed(() => {
+  if (!result.value) return "";
+  const remaining = orderAutoCloseRemainingMs(result.value.createdAt, nowMs.value);
+  if (remaining <= 0) return messages.value.checkout.cancel.autoClosing;
+  const totalSeconds = Math.ceil(remaining / 1000);
+  const time = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+  return t(messages.value.checkout.cancel.autoCloseIn, { time });
+});
+function formatOrderedAt(value: Date | string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+}
 
 const { handleSubmit, isSubmitting: querySubmitting, setFieldValue } = useForm({
   validationSchema: computed(() => toTypedSchema(z.object({
@@ -312,12 +352,16 @@ function updateSidebarHeight() {
 }
 
 function backToGuestList() {
+  stopPolling();
+  confirmingCancel.value = false;
   result.value = null;
   error.value = null;
   searchNotFound.value = false;
 }
 
 onMounted(() => {
+  countdownTimer = setInterval(() => { nowMs.value = Date.now(); }, 1000);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   if (typeof window !== "undefined" && window.matchMedia) {
     lgMediaQuery = window.matchMedia("(min-width: 1024px)");
     syncLgViewport();
@@ -342,6 +386,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  stopPolling();
+  if (countdownTimer) clearInterval(countdownTimer);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
   lgMediaQuery?.removeEventListener("change", syncLgViewport);
   sidebarResizeObserver?.disconnect();
   if (recoveryCooldownTimer) clearInterval(recoveryCooldownTimer);
@@ -446,6 +493,9 @@ function resetRecovery() {
 }
 
 async function queryOrder(input: { orderNo: string; email?: string }) {
+  stopPolling();
+  confirmingCancel.value = false;
+  cancelError.value = null;
   error.value = null;
   result.value = null;
   searchNotFound.value = false;
@@ -459,10 +509,51 @@ async function queryOrder(input: { orderNo: string; email?: string }) {
       return;
     }
     result.value = record;
-
+    if (shouldPollOrder(record)) startPolling();
   } catch (cause) {
     error.value = userErrorMessage(cause);
   }
+}
+
+// Same long-poll wiring as checkout: hang one request, apply the change the
+// instant it lands, stop on hide/unmount/terminal state.
+function startPolling() {
+  stopPolling();
+  if (document.visibilityState === "hidden" || !shouldPollOrder(result.value) || !activeQuery.value) return;
+  const query = activeQuery.value;
+  stopWatch = startOrderLongPoll<PublicOrder>({
+    getOrder: () => result.value,
+    wait: (version) => runTelefunc(() => onWaitOrderChange({ ...query, version }), { notifyError: false }),
+    onOrder: (record) => applyOrder(record),
+    onConnectionLost: () => { connectionLost.value = true; },
+    onRecovered: () => { connectionLost.value = false; },
+  });
+}
+function stopPolling() { stopWatch?.(); stopWatch = undefined; }
+function onVisibilityChange() {
+  if (document.visibilityState === "hidden") { stopPolling(); return; }
+  if (shouldPollOrder(result.value)) { void refreshOrder(); startPolling(); }
+}
+function applyOrder(record: PublicOrder) {
+  result.value = record;
+  if (!shouldPollOrder(record)) { connectionLost.value = false; stopPolling(); }
+}
+async function refreshOrder() {
+  if (!activeQuery.value) return;
+  try {
+    const record = await runTelefunc(() => onQueryOrder(activeQuery.value!), { notifyError: false });
+    if (record) applyOrder(record);
+  } catch { /* Long poll keeps watching. */ }
+}
+async function cancelOrder() {
+  if (!result.value || cancelling.value || !activeQuery.value) return;
+  cancelling.value = true;
+  cancelError.value = null;
+  try {
+    const cancelled = await runTelefunc(() => onCancelOrder(activeQuery.value!), { notifyError: false });
+    confirmingCancel.value = false;
+    applyOrder({ ...result.value, status: "CLOSED", cancelledAt: cancelled.cancelledAt });
+  } catch (cause) { cancelError.value = userErrorMessage(cause, messages.value.checkout.cancel.failed); void refreshOrder(); } finally { cancelling.value = false; }
 }
 
 
@@ -482,7 +573,8 @@ async function resumePayment() {
     }
     toast.error(messages.value.guestOrders.payment.generateFailed);
   } catch (cause) {
-    toast.error(userErrorMessage(cause, messages.value.guestOrders.payment.resumeFailed));
+    if (errorCode(cause) === "ORDER_CLAIMED_PAID") { toast.info(messages.value.checkout.manualQr.claimedMask); void refreshOrder(); }
+    else toast.error(userErrorMessage(cause, messages.value.guestOrders.payment.resumeFailed));
   } finally {
     resumingPayment.value = false;
   }

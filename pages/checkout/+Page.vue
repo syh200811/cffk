@@ -14,7 +14,20 @@
           <CardDescription>{{ order ? t(messages.checkout.orderNumber, { orderNo: order.orderNo }) : messages.checkout.confirming }}</CardDescription>
         </CardHeader>
         <CardContent class="flex flex-col gap-6">
-          <Alert v-if="error" variant="destructive"><AlertTitle>{{ messages.checkout.notPayableTitle }}</AlertTitle><AlertDescription>{{ error }}</AlertDescription></Alert>
+          <template v-if="error">
+            <Alert variant="destructive"><AlertTitle>{{ messages.checkout.notPayableTitle }}</AlertTitle><AlertDescription>{{ error }}</AlertDescription></Alert>
+            <form v-if="orderNotFound && orderNo" class="grid gap-2" novalidate @submit.prevent="retryWithEmail">
+              <label class="grid gap-1.5 text-sm font-medium" for="checkout-retry-email">{{ messages.checkout.emailRetryLabel }}
+                <Input id="checkout-retry-email" v-model="retryEmail" type="email" autocomplete="email" class="h-11 text-base" />
+              </label>
+              <p class="text-xs leading-5 text-muted-foreground">{{ messages.checkout.emailRetryHint }}</p>
+              <Button type="submit" size="lg" class="w-full" :disabled="retrying || !retryEmail.trim()">{{ retrying ? messages.checkout.loading : messages.checkout.emailRetryButton }}</Button>
+            </form>
+            <div class="flex flex-wrap gap-2">
+              <Button as-child variant="outline" class="flex-1"><a href="/">{{ messages.common.backHome }}</a></Button>
+              <Button as-child variant="outline" class="flex-1"><a href="/order">{{ messages.errorPage.lookupOrder }}</a></Button>
+            </div>
+          </template>
           <template v-else-if="order">
             <dl class="grid grid-cols-2 gap-x-6 gap-y-5 text-sm sm:grid-cols-3">
               <div><dt class="text-xs text-muted-foreground">{{ messages.checkout.product }}</dt><dd class="mt-1 font-medium">{{ order.productName }}<span v-if="order.skuName" class="mt-0.5 block text-xs font-normal text-muted-foreground">{{ messages.checkout.sku }}：{{ order.skuName }}</span></dd></div>
@@ -28,7 +41,7 @@
             </div>
             <div v-else-if="order.paymentStatus === 'UNPAID' && order.status === 'PENDING'" class="grid justify-items-center gap-4 border-t pt-6 text-center">
               <template v-if="isManualQrOrder(order)">
-                <div v-if="payableAmount !== null" class="w-full rounded-xl border-2 border-primary/35 px-5 py-4 text-center shadow-sm" aria-live="polite">
+                <div v-if="payableAmount !== null && !order.buyerClaimedPaidAt" class="w-full rounded-xl border-2 border-primary/35 px-5 py-4 text-center shadow-sm" aria-live="polite">
                   <p class="mt-1 text-4xl font-bold tracking-tight text-primary sm:text-5xl">{{ formatCnyMinor(payableAmount) }}<CurrencyHint currency="CNY" /></p>
                   <p class="mt-3 text-sm font-medium leading-6 text-foreground">{{ messages.checkout.manualQr.payableNotice }}</p>
                 </div>
@@ -38,11 +51,19 @@
                     <span class="font-mono text-4xl font-bold tracking-[0.2em] text-destructive sm:text-5xl">{{ order.shortCode }}</span>
                     <Button variant="outline" size="sm" @click="copyShortCode">{{ copied ? messages.checkout.manualQr.copied : messages.checkout.manualQr.copy }}</Button>
                   </p>
-                  <p class="mt-3 text-sm font-semibold leading-6 text-destructive">{{ messages.checkout.manualQr.warning }}</p>
+                  <p v-if="!order.buyerClaimedPaidAt" class="mt-3 text-sm font-semibold leading-6 text-destructive">{{ messages.checkout.manualQr.warning }}</p>
                 </div>
-                <p class="font-medium">{{ t(messages.checkout.manualQr.scanWith, { channel: order.paymentChannel === "wxpay" ? messages.checkout.manualQr.wxpay : messages.checkout.manualQr.alipay }) }}</p>
-                <div class="w-full max-w-72"><img v-if="qrImage" :src="qrImage" :alt="messages.checkout.qrCodeLabel" class="w-full rounded-lg border" /><p v-else class="py-16 text-sm text-muted-foreground">{{ messages.checkout.preparingQrCode }}</p></div>
-                <p v-if="notice" class="max-w-md whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{{ notice }}</p>
+                <template v-if="order.buyerClaimedPaidAt">
+                  <div class="w-full rounded-xl border-2 border-primary/35 bg-primary/5 px-5 py-6 text-center" role="alert">
+                    <p class="text-xl font-bold text-primary">{{ messages.checkout.manualQr.claimedMask }}</p>
+                    <p class="mt-2 text-sm leading-6 text-muted-foreground">{{ messages.checkout.manualQr.claimedDescription }}</p>
+                  </div>
+                </template>
+                <template v-else>
+                  <p class="font-medium">{{ t(messages.checkout.manualQr.scanWith, { channel: order.paymentChannel === "wxpay" ? messages.checkout.manualQr.wxpay : messages.checkout.manualQr.alipay }) }}</p>
+                  <div class="w-full max-w-72"><img v-if="qrImage" :src="qrImage" :alt="messages.checkout.qrCodeLabel" class="w-full rounded-lg border" /><p v-else class="py-16 text-sm text-muted-foreground">{{ messages.checkout.preparingQrCode }}</p></div>
+                  <p v-if="notice" class="max-w-md whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{{ notice }}</p>
+                </template>
                 <OrderProgress v-if="order.buyerClaimedPaidAt" :order="order" />
                 <Button v-else size="lg" class="w-full max-w-72" :disabled="claiming" @click="claimPaid">{{ claiming ? messages.checkout.manualQr.claiming : messages.checkout.manualQr.claimPaid }}</Button>
                 <p class="text-xs text-muted-foreground">{{ messages.checkout.autoRefreshNotice }}</p>
@@ -81,7 +102,7 @@
           <p v-else class="py-16 text-center text-sm text-muted-foreground">{{ messages.checkout.loading }}</p>
         </CardContent>
         <CardFooter v-if="order" class="justify-end gap-3 border-t pt-5">
-          <Button v-if="order.paymentStatus === 'UNPAID' && order.status === 'PENDING' && (isQrPaymentOrder(order) || isManualQrOrder(order))" variant="outline" :disabled="resuming" @click="resumePayment">{{ resuming ? messages.checkout.regenerating : messages.checkout.regenerateQrCode }}</Button>
+          <Button v-if="order.paymentStatus === 'UNPAID' && order.status === 'PENDING' && !order.buyerClaimedPaidAt && (isQrPaymentOrder(order) || isManualQrOrder(order))" variant="outline" :disabled="resuming" @click="resumePayment">{{ resuming ? messages.checkout.regenerating : messages.checkout.regenerateQrCode }}</Button>
           <Button as-child><a :href="orderHref">{{ messages.checkout.viewOrder }}</a></Button>
         </CardFooter>
       </Card>
@@ -105,6 +126,8 @@ import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { errorCode } from "@/lib/app-error";
 import { formatCnyMinor } from "@/lib/money";
 import { getLocalOrderGroups, guestOrderQueryEmail } from "@/lib/local-orders";
 import CurrencyHint from "@/components/storefront/CurrencyHint.vue";
@@ -133,6 +156,9 @@ const confirmingCancel = ref(false);
 const cancelling = ref(false);
 const cancelError = ref<string | null>(null);
 const connectionLost = ref(false);
+const orderNotFound = ref(false);
+const retryEmail = ref("");
+const retrying = ref(false);
 const nowMs = ref(Date.now());
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 const canCancel = computed(() => !!order.value && canBuyerCancelOrder(order.value));
@@ -161,7 +187,8 @@ function queryInput() { return { orderNo, ...(guestEmail.value ? { email: guestE
 async function loadOrder() {
   try {
     const record = await runTelefunc(() => onQueryOrder(queryInput()), { notifyError: false });
-    if (!record) { error.value = guestEmail.value ? messages.value.checkout.errors.orderNotFound : messages.value.checkout.errors.accountOrderNotFound; return; }
+    if (!record) { orderNotFound.value = true; error.value = guestEmail.value ? messages.value.checkout.errors.orderNotFound : messages.value.checkout.errors.accountOrderNotFound; return; }
+    orderNotFound.value = false;
     order.value = record;
     if (record.paymentStatus === "UNPAID" && (isQrPaymentOrder(record) || isManualQrOrder(record))) {
       try { qrCode.value = sessionStorage.getItem(`payment-qr:${record.orderNo}`) ?? ""; } catch { qrCode.value = ""; }
@@ -169,7 +196,9 @@ async function loadOrder() {
       try { notice.value = sessionStorage.getItem(`payment-notice:${record.orderNo}`) ?? ""; } catch { notice.value = ""; }
       try { const stored = Number(sessionStorage.getItem(`payment-payable:${record.orderNo}`)); payableAmount.value = Number.isSafeInteger(stored) && stored > 0 ? stored : null; } catch { payableAmount.value = null; }
       if (payableAmount.value === null && record.payableAmount !== null) payableAmount.value = record.payableAmount;
-      if (isManualQrOrder(record) ? !qrImage.value : !qrCode.value) await resumePayment();
+      // Already declared paid: never fetch/show a payment QR again.
+      if (record.buyerClaimedPaidAt) { qrCode.value = ""; qrImage.value = ""; notice.value = ""; }
+      else if (isManualQrOrder(record) ? !qrImage.value : !qrCode.value) await resumePayment();
     }
     if (shouldPollOrder(record)) startPolling();
   } catch (cause) { error.value = userErrorMessage(cause); }
@@ -201,6 +230,14 @@ async function refreshOrder() {
     if (record) applyOrder(record);
   } catch { /* Long poll keeps watching. */ }
 }
+async function retryWithEmail() {
+  const email = retryEmail.value.trim();
+  if (!email || retrying.value) return;
+  retrying.value = true;
+  guestEmail.value = email;
+  error.value = null;
+  try { await loadOrder(); } finally { retrying.value = false; }
+}
 async function resumePayment() {
   if (!order.value || resuming.value) return;
   resuming.value = true;
@@ -208,21 +245,27 @@ async function resumePayment() {
     const payment = await runTelefunc(() => onResumeOrderPayment(queryInput()), { notifyError: false });
     if (payment.payment?.mode === "qr" && (payment.payment.qrCode || payment.payment.qrImage)) { qrCode.value = payment.payment.qrCode ?? ""; qrImage.value = payment.payment.qrImage ?? ""; notice.value = payment.payment.notice ?? ""; payableAmount.value = payment.payment.payableAmount ?? null; try { if (payment.payment.qrCode) sessionStorage.setItem(`payment-qr:${payment.orderNo}`, payment.payment.qrCode); if (payment.payment.qrImage) sessionStorage.setItem(`payment-qrimg:${payment.orderNo}`, payment.payment.qrImage); if (payment.payment.notice) sessionStorage.setItem(`payment-notice:${payment.orderNo}`, payment.payment.notice); if (payment.payment.payableAmount) sessionStorage.setItem(`payment-payable:${payment.orderNo}`, String(payment.payment.payableAmount)); } catch { /* Session storage is optional. */ } return; }
     toast.error(messages.value.checkout.errors.qrCodeFailed);
-  } catch (cause) { toast.error(userErrorMessage(cause, messages.value.checkout.errors.qrCodeFailed)); } finally { resuming.value = false; }
+  } catch (cause) {
+    if (errorCode(cause) === "ORDER_CLAIMED_PAID") { toast.info(messages.value.checkout.manualQr.claimedMask); qrCode.value = ""; qrImage.value = ""; void refreshOrder(); }
+    else toast.error(userErrorMessage(cause, messages.value.checkout.errors.qrCodeFailed));
+  } finally { resuming.value = false; }
 }
 function paymentStatusLabel(status: PublicOrder["paymentStatus"]) { return { UNPAID: messages.value.checkout.paymentStatus.unpaid, PAID: messages.value.checkout.paymentStatus.paid, FAILED: messages.value.checkout.paymentStatus.failed }[status]; }
 function isQrPaymentOrder(record: PublicOrder) { return record.paymentProvider === "PERPAY" || (record.paymentProvider === "ALIPAY" && record.paymentChannel === "face_to_face"); }
 function isManualQrOrder(record: PublicOrder) { return record.paymentProvider === "MANUAL_QR"; }
 async function copyShortCode() {
   if (!order.value) return;
-  try { await navigator.clipboard.writeText(order.value.shortCode); copied.value = true; setTimeout(() => { copied.value = false; }, 2000); } catch { /* Clipboard may be unavailable; the code stays visible. */ }
+  try { await navigator.clipboard.writeText(order.value.shortCode); copied.value = true; setTimeout(() => { copied.value = false; }, 2000); } catch { toast.error(messages.value.common.copyFailed); }
 }
 async function claimPaid() {
   if (!order.value || claiming.value) return;
   claiming.value = true;
   try {
     const result = await runTelefunc(() => onClaimOrderPaid(queryInput()), { notifyError: false });
-    order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt }; startPolling();
+    order.value = { ...order.value, buyerClaimedPaidAt: result.buyerClaimedPaidAt };
+    qrCode.value = ""; qrImage.value = ""; notice.value = "";
+    try { sessionStorage.removeItem(`payment-qr:${order.value.orderNo}`); sessionStorage.removeItem(`payment-qrimg:${order.value.orderNo}`); sessionStorage.removeItem(`payment-notice:${order.value.orderNo}`); } catch { /* Session storage is optional. */ }
+    startPolling();
   } catch (cause) { toast.error(userErrorMessage(cause, messages.value.checkout.manualQr.claimFailed)); } finally { claiming.value = false; }
 }
 async function cancelOrder() {

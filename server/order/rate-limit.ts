@@ -8,7 +8,10 @@ const LIMITS = {
   // manual refreshes; order lookup still requires orderNo + matching email/account.
   // LONG_POLL counts one hit per ~9s hang (~7/min per waiting tab), so 30/min
   // leaves room for several tabs without letting one IP pin many hangs.
-  GUEST: { QUERY: 180, LONG_POLL: 30, RESUME: 3, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
+  // RESUME 10/min: buyers legitimately re-open checkout / regenerate the QR
+  // a few times (switch device, refresh, claim-then-check); 3/min locked
+  // real buyers out. Order access still needs orderNo + email/account.
+  GUEST: { QUERY: 180, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 20, CREATE_PAYMENT: 10, CLAIM_PAID: 5, CANCEL_ORDER: 5 },
   ACCOUNT: { QUERY: 240, LONG_POLL: 30, RESUME: 10, RECOVERY: 3, PREVIEW_DISCOUNT: 60, CREATE_PAYMENT: 30, CLAIM_PAID: 20, CANCEL_ORDER: 20 },
 } as const;
 

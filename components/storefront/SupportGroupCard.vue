@@ -2,7 +2,10 @@
   <section class="rounded-2xl border border-violet-300/30 bg-gradient-to-br from-[#2a1450]/95 to-[#12082e]/95 p-4 text-white shadow-sm sm:p-5">
     <h2 class="text-base font-semibold tracking-normal">🌶️ 售后群 · 辣椒聊</h2>
     <p class="mt-1 text-sm leading-6 text-white/80">买东西有问题、没收到货，进群喊我，提问带6位订单码</p>
-    <p class="mt-0.5 text-xs text-white/60">群号 28215603</p>
+    <p class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-white/60">
+      <span>群号 <span class="font-mono text-sm font-semibold tracking-wider text-white/85">28215603</span></span>
+      <button type="button" class="min-h-8 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-medium text-white transition active:scale-[0.98]" @click="copyGroupNo">{{ copied ? "已复制" : "复制群号" }}</button>
+    </p>
     <div class="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
       <a
         href="https://apps.apple.com/cn/app/%E8%BE%A3%E6%A4%92%E8%81%8A/id6756374966"
@@ -45,10 +48,22 @@
 
 <script lang="ts" setup>
 import { ref } from "vue";
+import { toast } from "vue-sonner";
 import { SUPPORT_QR_URL } from "@/lib/brand-assets";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const qrOpen = ref(false);
+const copied = ref(false);
+
+async function copyGroupNo() {
+  try {
+    await navigator.clipboard.writeText("28215603");
+    copied.value = true;
+    setTimeout(() => { copied.value = false; }, 2000);
+  } catch {
+    toast.error("复制失败，请长按手动复制群号 28215603。");
+  }
+}
 
 // 拉起手机自带应用商城搜索「辣椒聊」；拉不起来（非安卓/商城不支持
 // market:// 协议）时 1.2 秒后自动跳浏览器搜索页兜底。不放 APK 直链。

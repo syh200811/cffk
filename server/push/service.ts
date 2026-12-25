@@ -12,6 +12,8 @@ import { parseThirdPartyProviderConfig, sendThirdPartyPush } from "@/server/push
 import { parseTelegramProviderConfig, sendTelegramPush } from "@/server/push/telegram-provider";
 import { buildSmtpMessage, buildSmtpTransport, htmlToText, parseEmailApiSuccessResponse, PUSH_MAX_ATTEMPTS, pushRetryDelayMs, renderPushTemplate, smtpSendError } from "@/lib/push-utils";
 import { sanitizeDatabaseLogText } from "@/server/database-log-sanitizer";
+import { builtInEmailTemplate } from "@/server/email/template-definitions";
+import { manualQrShortCode } from "@/lib/manual-qr";
 
 import type { PushChannel, PushDispatchInput, PushDispatchResult, PushRecipient } from "./types";
 
@@ -42,6 +44,10 @@ const defaultPolicyChannels: Partial<Record<PushDispatchInput["messageType"], Pa
     DELIVERY_SUCCESS: ["EMAIL"],
   },
   ADMIN: {
+    // Buyer tapped "我已付款": the merchant must reconcile and confirm, so
+    // this defaults to an ADMIN email like the other admin-only scenes.
+    // With no channel configured the dispatch is SKIPPED, never an error.
+    CLAIMED: ["EMAIL"],
     ORDER_PAID: [],
     DELIVERY_SUCCESS: ["EMAIL"],
     DELIVERY_FAILED: ["EMAIL"],
@@ -63,8 +69,8 @@ function parsePolicyChannels(channelsJson: string): PushChannel[] {
 async function policyChannels(database: D1Database, input: PushDispatchInput): Promise<PushChannel[]> {
   if (input.scene === "TEST" || (input.recipient && directRecipientScenes.has(input.scene))) return ["EMAIL"];
   if (directRecipientScenes.has(input.scene)) return [];
-  const scene = input.scene as "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
-  const [policy] = await createDrizzleDb(database).select({ isEnabled: pushPolicy.isEnabled, channelsJson: pushPolicy.channelsJson }).from(pushPolicy).where(and(eq(pushPolicy.messageType, input.messageType), eq(pushPolicy.scene, scene))).limit(1);
+  const scene = input.scene as "CLAIMED" | "ORDER_PAID" | "DELIVERY_SUCCESS" | "DELIVERY_FAILED" | "PAYMENT_EXCEPTION";
+  const [policy] = await createDrizzleDb(database).select({ isEnabled: pushPolicy.isEnabled, channelsJson: pushPolicy.channelsJson }).from(pushPolicy).where(and(eq(pushPolicy.messageType, input.messageType), eq(pushPolicy.scene, scene as typeof pushPolicy.$inferSelect.scene))).limit(1);
   if (!policy) return [...(defaultPolicyChannels[input.messageType]?.[input.scene] ?? [])];
   return policy.isEnabled ? parsePolicyChannels(policy.channelsJson) : [];
 }
@@ -98,7 +104,8 @@ async function acquireTask(database: D1Database, input: PushDispatchInput, chann
     messageType: input.messageType,
     channel,
     provider: "UNAVAILABLE",
-    scene: input.scene,
+    // Schema scene enum lags pushScenes (no CLAIMED yet); column is plain text.
+    scene: input.scene as typeof pushLog.$inferInsert.scene,
     recipient,
     status: "PENDING",
     triggeredBy: input.source,
@@ -224,8 +231,18 @@ async function schedulePushRetry(database: D1Database, input: {
 }
 
 export async function renderPushMessageTemplate(database: D1Database, input: Pick<PushDispatchInput, "scene" | "variables" | "locale">) {
-  const [templateRecord] = await createDrizzleDb(database).select({ templateJson: emailTemplate.templateJson }).from(emailTemplate).where(eq(emailTemplate.scene, input.scene)).limit(1);
-  if (!templateRecord) throw new Error("EMAIL_TEMPLATE_NOT_AVAILABLE");
+  const [templateRecord] = await createDrizzleDb(database).select({ templateJson: emailTemplate.templateJson }).from(emailTemplate).where(eq(emailTemplate.scene, input.scene as typeof emailTemplate.$inferSelect.scene)).limit(1);
+  if (!templateRecord) {
+    // Scenes added after seeding (CLAIMED) ship a built-in template so an
+    // existing store notifies the merchant without a seed/migration step.
+    const builtIn = builtInEmailTemplate(input.scene);
+    if (!builtIn) throw new Error("EMAIL_TEMPLATE_NOT_AVAILABLE");
+    return {
+      title: renderPushTemplate(builtIn.subject, input.variables),
+      content: renderPushTemplate(builtIn.body, input.variables, "text"),
+      format: "text" as const,
+    };
+  }
   const template = parseEmailTemplateConfig(templateRecord.templateJson);
   const localized = input.locale && input.locale !== defaultStorefrontLocale ? template.translations?.[input.locale] : undefined;
   return {
@@ -497,6 +514,6 @@ export async function orderPushVariables(database: D1Database, orderId: number) 
   const formattedAmount = formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY", "zh-CN");
   return {
     locale,
-    variables: { siteName: settings?.siteName || "CFFK", orderNo: record.orderNo, contactEmail: displayContactValue(record.contactEmail) || notProvided, productName: record.productName, skuName: record.skuName?.trim() || none, quantity: record.quantity, amount: locale === "zh-CN" ? formattedAmount : `${formattedAmount} ${isCurrencyCode(record.currency) ? record.currency : "CNY"}`, buyerNote: record.buyerNote || none, customFields: formatCustomFieldsText(parseCustomFieldSnapshot(record.customFieldsJson), none, locale), deliveryItems: deliveryItemsFromSnapshots(deliveries.flatMap((item) => item.contentSnapshot ? [item.contentSnapshot] : [])), queryUrl: orderQueryUrl(settings?.siteUrl, record.orderNo, record.ownerUserId), footerText: localizeContentText(settings?.footerText, siteTranslations, locale, "footerText") || "", supportContact: localizeContentText(settings?.supportContact, siteTranslations, locale, "supportContact") || "" },
+    variables: { siteName: settings?.siteName || "CFFK", orderNo: record.orderNo, shortCode: manualQrShortCode(record.orderNo), contactEmail: displayContactValue(record.contactEmail) || notProvided, productName: record.productName, skuName: record.skuName?.trim() || none, quantity: record.quantity, amount: locale === "zh-CN" ? formattedAmount : `${formattedAmount} ${isCurrencyCode(record.currency) ? record.currency : "CNY"}`, buyerNote: record.buyerNote || none, customFields: formatCustomFieldsText(parseCustomFieldSnapshot(record.customFieldsJson), none, locale), deliveryItems: deliveryItemsFromSnapshots(deliveries.flatMap((item) => item.contentSnapshot ? [item.contentSnapshot] : [])), queryUrl: orderQueryUrl(settings?.siteUrl, record.orderNo, record.ownerUserId), footerText: localizeContentText(settings?.footerText, siteTranslations, locale, "footerText") || "", supportContact: localizeContentText(settings?.supportContact, siteTranslations, locale, "supportContact") || "" },
   };
 }

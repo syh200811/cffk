@@ -125,8 +125,15 @@
 
         <div v-else class="mt-3 rounded-xl border border-dashed bg-background px-6 py-10 text-center">
           <PackageOpenIcon class="mx-auto size-8 text-muted-foreground" />
-          <h2 class="mt-3 text-base font-semibold">{{ messages.storefront.noProducts }}</h2>
-          <p class="mt-1.5 text-sm text-muted-foreground">{{ messages.storefront.noProductsDescription }}</p>
+          <template v-if="query.trim()">
+            <h2 class="mt-3 text-base font-semibold">{{ messages.storefront.searchNoResults }}</h2>
+            <p class="mt-1.5 text-sm text-muted-foreground">{{ messages.storefront.searchNoResultsDescription }}</p>
+            <Button type="button" variant="outline" size="sm" class="mt-4 min-h-10" @click="clearSearch">{{ messages.storefront.clearSearch }}</Button>
+          </template>
+          <template v-else>
+            <h2 class="mt-3 text-base font-semibold">{{ messages.storefront.noProducts }}</h2>
+            <p class="mt-1.5 text-sm text-muted-foreground">{{ messages.storefront.noProductsDescription }}</p>
+          </template>
         </div>
       </section>
 
@@ -245,6 +252,10 @@ function selectCategory(nextId: number | null) {
   selectedCategory.value = nextId;
   if (typeof window === "undefined") return;
   window.history.replaceState(window.history.state, "", buildStorefrontCategoryUrl(data.categories, nextId));
+}
+function clearSearch() {
+  query.value = "";
+  selectCategory(null);
 }
 function onBrandClick() {
   query.value = "";

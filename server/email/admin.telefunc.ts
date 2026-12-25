@@ -115,11 +115,18 @@ async function setEmailProviderEnabled(id: number, isEnabled: boolean) {
 async function internalOnGetEmailTemplates() {
   const { db } = getAdminContext();
   const records = await db.select({ id: emailTemplate.id, scene: emailTemplate.scene, name: emailTemplate.name, templateJson: emailTemplate.templateJson, updatedAt: emailTemplate.updatedAt }).from(emailTemplate).orderBy(asc(emailTemplate.id));
-  const recordByScene = new Map(records.map((record) => [record.scene, record]));
-  const missing = emailTemplateDefinitions.some((definition) => !recordByScene.has(definition.scene));
+  const recordByScene = new Map<string, (typeof records)[number]>(records.map((record) => [record.scene, record]));
+  // Scenes with a built-in template (CLAIMED, added after seeding) are
+  // shown from the built-in copy until saved; only a scene with neither a
+  // row nor a built-in template means the seed never ran.
+  const missing = emailTemplateDefinitions.some((definition) => !recordByScene.has(definition.scene) && !definition.defaultTemplate);
   if (missing) appError("EMAIL_TEMPLATE_CONFIG_UNAVAILABLE");
   return emailTemplateDefinitions.map((definition) => {
-    const record = recordByScene.get(definition.scene)!;
+    const record = recordByScene.get(definition.scene);
+    if (!record) {
+      const builtIn = definition.defaultTemplate!;
+      return { id: 0, scene: definition.scene, name: builtIn.name, subject: builtIn.subject, body: builtIn.body, format: "text" as const, translations: {}, description: definition.description, variables: definition.variables, updatedAt: new Date(0), configurationError: false, builtIn: true };
+    }
     try {
       const config = parseEmailTemplateConfig(record.templateJson);
       return { id: record.id, scene: record.scene, name: record.name, subject: config.subject, body: config.body, format: config.format, translations: config.translations ?? {}, description: definition.description, variables: definition.variables, updatedAt: record.updatedAt, configurationError: false, builtIn: true };
@@ -144,10 +151,10 @@ async function saveEmailTemplate(input: { scene: PushScene; name: string; subjec
   if (input.format !== undefined && input.format !== "text" && input.format !== "html") appError("EMAIL_TEMPLATE_FORMAT_INVALID");
   const allowedVariables = new Set(definition.variables.map((variable) => variable.key));
 
-  const [record] = await db.select({ templateJson: emailTemplate.templateJson }).from(emailTemplate).where(eq(emailTemplate.scene, input.scene)).limit(1);
-  if (!record) appError("EMAIL_TEMPLATE_NOT_FOUND");
+  const [record] = await db.select({ templateJson: emailTemplate.templateJson }).from(emailTemplate).where(eq(emailTemplate.scene, input.scene as typeof emailTemplate.$inferSelect.scene)).limit(1);
+  if (!record && !definition.defaultTemplate) appError("EMAIL_TEMPLATE_NOT_FOUND");
   let existing: EmailTemplateConfig | null = null;
-  try { existing = parseEmailTemplateConfig(record.templateJson); } catch { existing = null; }
+  try { existing = record ? parseEmailTemplateConfig(record.templateJson) : null; } catch { existing = null; }
   // A client that predates the format selector omits the field; keep the stored
   // format instead of silently downgrading an HTML template to text.
   const format = input.format === "html" ? "html" : input.format === "text" ? "text" : existing?.format ?? "text";
@@ -164,7 +171,12 @@ async function saveEmailTemplate(input: { scene: PushScene; name: string; subjec
 
   const templateJson = JSON.stringify({ subject: baseSubject, body: baseBody, format, variables, ...(Object.keys(translations).length > 0 ? { translations } : {}) });
   try { parseEmailTemplateConfig(templateJson); } catch { appError("EMAIL_TEMPLATE_INVALID"); }
-  const result = await db.update(emailTemplate).set({ name, templateJson, updatedAt: new Date() }).where(eq(emailTemplate.scene, input.scene)).returning({ id: emailTemplate.id, scene: emailTemplate.scene });
+  const now = new Date();
+  // Upsert: first save of a built-in scene (CLAIMED) creates its row.
+  const result = await db.insert(emailTemplate)
+    .values({ scene: input.scene as typeof emailTemplate.$inferInsert.scene, name, templateJson, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({ target: emailTemplate.scene, set: { name, templateJson, updatedAt: now } })
+    .returning({ id: emailTemplate.id, scene: emailTemplate.scene });
   if (!result[0]) appError("EMAIL_TEMPLATE_NOT_FOUND");
   return result[0];
 }

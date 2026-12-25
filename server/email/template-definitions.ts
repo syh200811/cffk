@@ -5,6 +5,12 @@ export type EmailTemplateDefinition = {
   title: string;
   description: string;
   variables: Array<{ key: string; label: string; example: string }>;
+  /**
+   * Built-in fallback template for scenes added after a store was seeded:
+   * rendering and the admin template list use it until the merchant saves
+   * their own copy (which then lives in the emailTemplate table as usual).
+   */
+  defaultTemplate?: { name: string; subject: string; body: string };
 };
 
 export const emailTemplateDefinitions: readonly EmailTemplateDefinition[] = [
@@ -44,6 +50,30 @@ export const emailTemplateDefinitions: readonly EmailTemplateDefinition[] = [
       { key: "code", label: "验证码", example: "123456" },
       { key: "expiresMinutes", label: "有效分钟数", example: "10" },
     ],
+  },
+  {
+    scene: "CLAIMED",
+    title: "买家声明已付款",
+    description: "买家点击「我已付款」后发送给管理员，提醒核对到账并确认订单。",
+    variables: [
+      { key: "siteName", label: "站点名称", example: "CFFK" },
+      { key: "orderNo", label: "订单号", example: "CFFK202608080001" },
+      { key: "shortCode", label: "订单码（付款备注）", example: "A1B2C3" },
+      { key: "contactEmail", label: "顾客联系方式", example: "buyer@example.com" },
+      { key: "productName", label: "商品名称", example: "示例商品" },
+      { key: "skuName", label: "商品规格", example: "月卡" },
+      { key: "quantity", label: "购买数量", example: "1" },
+      { key: "amount", label: "订单金额", example: "¥12.00" },
+      { key: "buyerNote", label: "买家备注", example: "请尽快发货。" },
+      { key: "queryUrl", label: "订单查询地址", example: "https://example.com/order?orderNo=CFFK202608080001" },
+      { key: "footerText", label: "页脚文本", example: "请及时核对到账。" },
+      { key: "supportContact", label: "客服联系方式", example: "support@example.com" },
+    ],
+    defaultTemplate: {
+      name: "买家声明已付款通知",
+      subject: "[{{siteName}}] 买家声明已付款，订单码 {{shortCode}} 待确认",
+      body: "买家点击了「我已付款」，请核对收款记录（付款备注应为订单码 {{shortCode}}），确认到账后在后台确认订单即可自动发货。\n\n订单号：{{orderNo}}\n订单码：{{shortCode}}\n商品：{{productName}}\n规格：{{skuName}}\n数量：{{quantity}}\n金额：{{amount}}\n顾客联系方式：{{contactEmail}}\n备注：{{buyerNote}}\n\n查询地址：{{queryUrl}}\n客服联系方式：{{supportContact}}",
+    },
   },
   {
     scene: "ORDER_PAID",
@@ -127,4 +157,9 @@ export function getEmailTemplateDefinition(scene: PushScene) {
   const definition = emailTemplateDefinitions.find((item) => item.scene === scene);
   if (!definition) throw new Error("EMAIL_TEMPLATE_SCENE_INVALID");
   return definition;
+}
+
+/** Built-in template for a scene, or null when the scene has none. */
+export function builtInEmailTemplate(scene: PushScene) {
+  return emailTemplateDefinitions.find((item) => item.scene === scene)?.defaultTemplate ?? null;
 }

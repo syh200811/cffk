@@ -13,6 +13,7 @@ import { closePendingOrder, deliverPaidOrder } from "./service";
 import { manualQrShortCode } from "@/lib/manual-qr";
 import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { deleteClosedOrders } from "./delete";
+import { getTodayPaidAmount } from "@/server/dashboard/metrics";
 import { PaymentFlowService } from "@/server/payment/flow-service";
 import { paymentRepository } from "@/server/payment/repository";
 import { createSupplierOrder } from "@/server/supplier/purchase";
@@ -47,7 +48,7 @@ export function orderNoSearchCondition(rawQuery: string) {
   return sql`${order.orderNo} LIKE ${pattern} ESCAPE '\\'`;
 }
 
-async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean; awaitingDelivery?: boolean; todo?: boolean }) {
+async function internalOnGetAdminOrders(input?: { query?: string; status?: OrderStatus; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string; page?: number; pageSize?: number; awaitingConfirmation?: boolean; awaitingDelivery?: boolean; todo?: boolean; includeTodayPaidAmount?: boolean }) {
   const { database, db } = requireAdmin();
   const page = Math.max(1, Math.floor(input?.page ?? 1));
   const pageSize = Math.min(100, Math.max(10, Math.floor(input?.pageSize ?? 20)));
@@ -86,7 +87,8 @@ async function internalOnGetAdminOrders(input?: { query?: string; status?: Order
     ).limit(pageSize).offset((page - 1) * pageSize),
     db.select({ value: count() }).from(order).where(where),
   ]);
-  return { orders: orders.map((record) => ({ ...record, contactType: record.contactValue && isUsernamePlaceholderEmail(record.contactValue) ? "账号" : record.contactType, contactValue: displayContactValue(record.contactValue), skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
+  const todayPaidAmount = input?.includeTodayPaidAmount ? await getTodayPaidAmount(database) : undefined;
+  return { ...(todayPaidAmount !== undefined ? { todayPaidAmount } : {}), orders: orders.map((record) => ({ ...record, contactType: record.contactValue && isUsernamePlaceholderEmail(record.contactValue) ? "账号" : record.contactType, contactValue: displayContactValue(record.contactValue), skuName: record.skuName?.trim() || null, amount: formatMinor(record.amount, isCurrencyCode(record.currency) ? record.currency : "CNY"), shortCode: manualQrShortCode(record.orderNo), awaitingConfirmation: record.paymentProvider === "MANUAL_QR" && record.status === "PENDING" && record.paymentStatus === "UNPAID" && record.buyerClaimedPaidAt !== null, awaitingDelivery: record.paymentStatus === "PAID" && (record.deliveryStatus === "NOT_DELIVERED" || record.deliveryStatus === "FAILED") })), total: totalRows[0]?.value ?? 0, page, pageSize };
 }
 
 async function internalOnGetAdminOrderDetail(input: { orderId: number }) {
@@ -135,16 +137,22 @@ async function internalOnDeleteAllClosedAdminOrders(input?: { query?: string; de
     if (input.startDate) conditions.push(gte(order.createdAt, dateBoundaryInTimezone(input.startDate, timezone)));
     if (input.endDate) conditions.push(lt(order.createdAt, dateBoundaryInTimezone(input.endDate, timezone, true)));
   }
-  const rows = await db.select({ id: order.id }).from(order).where(and(...conditions)).limit(2000);
-  const deleted = await deleteClosedOrders(database, rows.map((row) => row.id));
-  return { deleted, matched: rows.length };
+  // Fetch one extra row so the client can tell "exactly 2000" apart from
+  // "more than 2000, click again to continue".
+  const rows = await db.select({ id: order.id }).from(order).where(and(...conditions)).limit(2001);
+  const batch = rows.slice(0, 2000);
+  const deleted = await deleteClosedOrders(database, batch.map((row) => row.id));
+  return { deleted, matched: batch.length, hasMore: rows.length > 2000 };
 }
 
 const CLOSE_ORDER_BATCH_SIZE = 50;
 
 async function internalOnCloseAllPendingAdminOrders(input?: { query?: string; deliveryStatus?: DeliveryStatus; startDate?: string; endDate?: string }) {
   const { database, db } = requireAdmin();
-  const conditions = [eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID")];
+  // Never batch-close orders whose buyer already claimed payment: money may
+  // be in flight and those wait for the merchant to confirm receipt. The
+  // merchant can still close one manually after checking the收款记录.
+  const conditions = [eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNull(order.buyerClaimedPaidAt)];
   if (input?.query?.trim()) conditions.push(orderNoSearchCondition(input.query));
   if (input?.deliveryStatus) conditions.push(eq(order.deliveryStatus, input.deliveryStatus));
   if (input?.startDate || input?.endDate) {

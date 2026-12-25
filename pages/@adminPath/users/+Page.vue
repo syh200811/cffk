@@ -5,7 +5,7 @@
     <AdminDataTable :columns="columns" :rows="users" row-key="id" empty-text="没有符合条件的用户。">
       <template #toolbar>
         <div class="flex flex-wrap items-center gap-2">
-          <Input v-model="query" class="h-8 w-64" placeholder="昵称或邮箱" @keyup.enter="search" />
+          <Input v-model="query" class="h-8 w-64" placeholder="昵称、账号或邮箱" @keyup.enter="search" />
           <Select v-model="verificationFilter" @update:model-value="search">
             <SelectTrigger size="sm" class="w-32">
               <SelectValue placeholder="验证状态" />
@@ -35,9 +35,9 @@
       </template>
 
       <template #cell-name="{ value }"><span class="font-medium">{{ value }}</span></template>
-      <template #cell-email="{ value }"><span class="text-sm text-muted-foreground">{{ displayContactValue(value) }}</span></template>
+      <template #cell-email="{ row }"><span class="text-sm text-muted-foreground">{{ isUsernameAccount(row) ? row.email : displayContactValue(row.email) }}</span><span v-if="isUsernameAccount(row)" class="ml-1 text-xs text-muted-foreground">（账号登录）</span></template>
       <template #cell-status="{ row }"><Badge :variant="row.disabledAt ? 'destructive' : 'default'">{{ row.disabledAt ? "已禁用" : "正常" }}</Badge></template>
-      <template #cell-emailVerified="{ row }"><Badge :variant="row.emailVerified ? 'secondary' : 'outline'">{{ row.emailVerified ? "已验证" : "未验证" }}</Badge></template>
+      <template #cell-emailVerified="{ row }"><Badge v-if="isUsernameAccount(row)" variant="outline">账号注册</Badge><Badge v-else :variant="row.emailVerified ? 'secondary' : 'outline'">{{ row.emailVerified ? "已验证" : "未验证" }}</Badge></template>
       <template #cell-twoFactorEnabled="{ row }"><Badge :variant="row.twoFactorEnabled ? 'secondary' : 'outline'">{{ row.twoFactorEnabled ? "已开启" : "未开启" }}</Badge></template>
       <template #cell-createdAt="{ row }"><span class="whitespace-nowrap text-xs">{{ formatDate(row.createdAt) }}</span></template>
       <template #actions="{ row }">
@@ -66,11 +66,11 @@
 
     <Dialog v-model:open="editDialogOpen">
       <DialogContent class="max-w-md" @interact-outside.prevent @escape-key-down.prevent>
-        <DialogHeader><DialogTitle>编辑用户</DialogTitle><DialogDescription>修改邮箱或重置密码后，该用户的所有现有会话将立即失效，需要重新登录。</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>编辑用户</DialogTitle><DialogDescription>{{ isUsernameAccount(editTarget) ? "这是账号注册用户，登录账号不能改；只能改昵称或重置密码。重置密码后该用户现有会话将失效。" : "修改邮箱或重置密码后，该用户的所有现有会话将立即失效，需要重新登录。" }}</DialogDescription></DialogHeader>
         <VeeForm ref="editFormRef" class="grid gap-4" as="form" novalidate :validation-schema="editUserSchema" :initial-values="emptyEditUserForm" @submit="updateUser">
           <FieldGroup>
             <VeeField v-slot="{ componentField, errors }" name="name" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="edit-admin-user-name">昵称</FieldLabel><Input id="edit-admin-user-name" v-bind="componentField" autocomplete="name" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
-            <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="edit-admin-user-email">邮箱</FieldLabel><Input id="edit-admin-user-email" v-bind="componentField" type="email" autocomplete="email" :aria-invalid="errors.length > 0" /><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
+            <VeeField v-slot="{ componentField, errors }" name="email" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="edit-admin-user-email">{{ isUsernameAccount(editTarget) ? "登录账号" : "邮箱" }}</FieldLabel><Input id="edit-admin-user-email" v-bind="componentField" :type="isUsernameAccount(editTarget) ? 'text' : 'email'" autocomplete="email" :disabled="isUsernameAccount(editTarget)" :aria-invalid="errors.length > 0" /><FieldDescription v-if="isUsernameAccount(editTarget)">账号注册的登录账号已锁定，不能修改。</FieldDescription><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
             <VeeField v-slot="{ componentField, errors }" name="password" :validate-on-input="true"><Field :data-invalid="errors.length > 0"><FieldLabel for="edit-admin-user-password">重置密码</FieldLabel><Input id="edit-admin-user-password" v-bind="componentField" type="password" autocomplete="new-password" :aria-invalid="errors.length > 0" /><FieldDescription>留空则不修改密码。</FieldDescription><FieldError v-if="errors.length" :errors="errors" /></Field></VeeField>
           </FieldGroup>
           <DialogFooter><Button type="button" variant="outline" :disabled="editing" @click="editDialogOpen = false">取消</Button><Button type="submit" :disabled="editing">{{ editing ? "保存中..." : "保存修改" }}</Button></DialogFooter>
@@ -112,7 +112,7 @@
 
 <script lang="ts" setup>
 import { onMounted, ref } from "vue";
-import { displayContactValue } from "@/lib/username-account";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { toTypedSchema } from "@vee-validate/zod";
 import { Field as VeeField, Form as VeeForm } from "vee-validate";
 import { z } from "zod";
@@ -143,11 +143,12 @@ const createUserSchema = toTypedSchema(z.object({
 }));
 const editUserSchema = toTypedSchema(z.object({
   name: z.string().trim().min(1, "请输入昵称。").max(100, "昵称不能超过 100 个字符。"),
-  email: z.string().trim().email("请输入有效邮箱。").max(320, "邮箱地址过长。"),
+  // Username accounts show "@username" here (locked); real emails validate as email.
+  email: z.string().trim().max(320, "邮箱地址过长。").refine((value) => /^@[A-Za-z][A-Za-z0-9_]*$/.test(value) || /^\S+@\S+\.\S+$/.test(value), "请输入有效邮箱。"),
   password: z.string().max(128, "密码不能超过 128 位字符。").refine(value => !value || value.length >= 8, "重置密码至少需要 8 位字符。"),
 }));
 const columns: AdminTableColumn<User>[] = [
-  { key: "name", label: "昵称" }, { key: "email", label: "邮箱" }, { key: "status", label: "状态" }, { key: "emailVerified", label: "邮箱验证" }, { key: "twoFactorEnabled", label: "双因素认证" }, { key: "createdAt", label: "注册时间" },
+  { key: "name", label: "昵称" }, { key: "email", label: "账号 / 邮箱" }, { key: "status", label: "状态" }, { key: "emailVerified", label: "邮箱验证" }, { key: "twoFactorEnabled", label: "双因素认证" }, { key: "createdAt", label: "注册时间" },
 ];
 const timezone = useSiteTimezone();
 const cachedUsers = getAdminListCache<{ users: User[]; total: number; unverifiedCount: number }>("admin-users");
@@ -177,7 +178,8 @@ async function loadUsers() {
 }
 function openCreateDialog() { createFormRef.value?.resetForm({ values: emptyCreateUserForm }); createDialogOpen.value = true; }
 async function createUser(values: Record<string, unknown>) { const input = values as CreateUserForm; creating.value = true; try { await runTelefunc(() => onCreateAdminUser(input), { successMessage: "用户已添加，邮箱已直接验证。" }); createDialogOpen.value = false; await loadUsers(); } catch { /* runTelefunc owns feedback */ } finally { creating.value = false; } }
-function openEditDialog(user: User) { editTarget.value = user; editFormRef.value?.resetForm({ values: { name: user.name, email: user.email, password: "" } }); editDialogOpen.value = true; }
+function isUsernameAccount(user: User | null | undefined) { return Boolean(user && (user.isUsernameAccount || isUsernamePlaceholderEmail(user.email))); }
+function openEditDialog(user: User) { editTarget.value = user; editFormRef.value?.resetForm({ values: { name: user.name, email: displayContactValue(user.email) ?? user.email, password: "" } }); editDialogOpen.value = true; }
 async function updateUser(values: Record<string, unknown>) { const target = editTarget.value; if (!target) return; const input = values as EditUserForm; editing.value = true; try { await runTelefunc(() => onUpdateAdminUser({ userId: target.id, ...input }), { successMessage: "用户资料已更新。" }); editDialogOpen.value = false; editTarget.value = null; await loadUsers(); } catch { /* runTelefunc owns feedback */ } finally { editing.value = false; } }
 function requestStatusChange(user: User) { statusTarget.value = user; statusDialogOpen.value = true; }
 async function confirmStatusChange() { const target = statusTarget.value; if (!target) return; changingUserId.value = target.id; try { await runTelefunc(() => onSetAdminUserDisabled({ userId: target.id, disabled: !target.disabledAt }), { successMessage: target.disabledAt ? "用户已启用。" : "用户已禁用，现有会话已失效。" }); statusDialogOpen.value = false; statusTarget.value = null; await loadUsers(); } catch { /* runTelefunc owns feedback */ } finally { changingUserId.value = null; } }

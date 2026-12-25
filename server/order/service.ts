@@ -151,9 +151,18 @@ export async function hashBuyerIp(clientIp: string | null | undefined): Promise<
 type PendingIdentity = { ownerUserId: string } | { buyerIpHash: string };
 
 function pendingIdentityCondition(identity: PendingIdentity) {
+  // The IP dimension counts every pending order from that IP, account or
+  // guest: it stacks on top of the per-account cap so rotating accounts
+  // from one IP cannot hoard reserved stock either.
   return "ownerUserId" in identity
     ? eq(order.ownerUserId, identity.ownerUserId)
-    : and(isNull(order.ownerUserId), eq(order.buyerIpHash, identity.buyerIpHash));
+    : eq(order.buyerIpHash, identity.buyerIpHash);
+}
+
+function pendingIdentitySql(identity: PendingIdentity) {
+  return "ownerUserId" in identity
+    ? { condition: "ownerUserId = ?", value: identity.ownerUserId }
+    : { condition: "buyerIpHash = ?", value: identity.buyerIpHash };
 }
 
 async function countPendingOrders(db: ReturnType<typeof createDrizzleDb>, identity: PendingIdentity) {
@@ -265,15 +274,15 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
   const baseAmount = convertToBaseMinor(amount, currency, exchangeRate);
   if (amount > 0 && input.allowPendingPayment === false) fail("PAYMENT_ADAPTER_NOT_AVAILABLE");
   const buyerIpHash = await hashBuyerIp(input.clientIp);
-  // Guests are capped by IP, accounts by user id. With neither (local dev
-  // without a forwarded IP) there is no identity to cap and checkout must
-  // not break, so the check is skipped rather than bucketing everyone.
-  const pendingIdentity: PendingIdentity | null = ownerUserId
-    ? { ownerUserId }
-    : buyerIpHash
-      ? { buyerIpHash }
-      : null;
-  if (pendingIdentity) assertPendingOrderCaps(await countPendingOrders(db, pendingIdentity));
+  // Caps stack: accounts are capped by user id AND by buyer IP (when the
+  // IP is known), guests by IP alone. With neither identity (local dev
+  // without a forwarded IP) there is nothing to cap and checkout must not
+  // break, so the check is skipped rather than bucketing everyone.
+  const pendingIdentities: PendingIdentity[] = [
+    ...(ownerUserId ? [{ ownerUserId } satisfies PendingIdentity] : []),
+    ...(buyerIpHash ? [{ buyerIpHash } satisfies PendingIdentity] : []),
+  ];
+  for (const identity of pendingIdentities) assertPendingOrderCaps(await countPendingOrders(db, identity));
   const orderNo = generateOrderNo();
   const paymentChannel = normalizePaymentChannel(input.paymentProvider, input.paymentChannel);
   const productTranslations = readContentTranslations(item.translationsJson, PRODUCT_TRANSLATION_FIELDS);
@@ -293,19 +302,24 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
       now, now,
     ),
   ];
-  if (pendingIdentity) {
+  if (pendingIdentities.length) {
     // Atomic re-check inside the batch (the pre-check above only picks the
     // friendly error): concurrent creates cannot slip past the caps, and
     // running before the INSERT keeps this order out of its own count.
-    const identitySql = "ownerUserId" in pendingIdentity
-      ? "ownerUserId = ?"
-      : "ownerUserId IS NULL AND buyerIpHash = ?";
-    const identityValue = "ownerUserId" in pendingIdentity ? pendingIdentity.ownerUserId : pendingIdentity.buyerIpHash;
+    const guardConditions: string[] = [];
+    const guardValues: string[] = [];
+    for (const identity of pendingIdentities) {
+      const { condition, value } = pendingIdentitySql(identity);
+      guardConditions.push(
+        `(SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NULL AND ${condition}) < ${MAX_UNCLAIMED_PENDING_ORDERS}`,
+        `(SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NOT NULL AND ${condition}) < ${MAX_CLAIMED_PENDING_ORDERS}`,
+      );
+      guardValues.push(value, value);
+    }
     statements.unshift(
       database.prepare(`INSERT INTO transactionGuard (id, value) VALUES (1, CASE WHEN
-        (SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NULL AND ${identitySql}) < ${MAX_UNCLAIMED_PENDING_ORDERS}
-        AND (SELECT count(*) FROM \`order\` WHERE status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NOT NULL AND ${identitySql}) < ${MAX_CLAIMED_PENDING_ORDERS}
-        THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET value = excluded.value`).bind(identityValue, identityValue),
+        ${guardConditions.join("\n        AND ")}
+        THEN 1 ELSE 0 END) ON CONFLICT(id) DO UPDATE SET value = excluded.value`).bind(...guardValues),
     );
   }
   const reserveCards = !isSupplier && sku.deliveryType === "CARD_AUTO";
@@ -336,7 +350,7 @@ export async function createOrder(database: D1Database, input: CreateOrderInput,
     await database.batch(statements);
   } catch (cause) {
     if (String(cause).includes("transactionGuard_value_check")) {
-      if (pendingIdentity) assertPendingOrderCaps(await countPendingOrders(db, pendingIdentity));
+      for (const identity of pendingIdentities) assertPendingOrderCaps(await countPendingOrders(db, identity));
       if (reserveCards && (await countAvailableCards(database, sku.id)) < quantity) fail("PRODUCT_STOCK_NOT_ENOUGH");
       if (reservePhysical) {
         const [currentSku] = await db.select({ physicalStock: productSku.physicalStock }).from(productSku).where(eq(productSku.id, sku.id)).limit(1);
@@ -564,6 +578,11 @@ export type QueriedOrder = {
   buyerClaimedPaidAt: Date | null;
   /** Buyer cancelled this unpaid order themselves (status CLOSED). */
   cancelledAt: Date | null;
+  /** Contact the buyer left at checkout, for the buyer detail view. */
+  contactType: ContactType;
+  contactValue: string | null;
+  /** Buyer note left at checkout, for the buyer detail view. */
+  buyerNote: string | null;
 };
 
 
@@ -578,24 +597,40 @@ export async function claimOrderPaid(database: D1Database, orderNo: string, owne
   const access = orderAccessCondition(ownerUserId, email);
   if (!normalizedOrderNo) fail("ORDER_NOT_FOUND");
   const db = createDrizzleDb(database);
-  const [record] = await db
+  const selectOrder = () => db
     .select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, paymentProvider: order.paymentProvider, buyerClaimedPaidAt: order.buyerClaimedPaidAt })
     .from(order)
     .where(and(eq(order.orderNo, normalizedOrderNo), access))
     .limit(1);
+  const [record] = await selectOrder();
   if (!record) fail("ORDER_NOT_FOUND");
   if (record.paymentProvider !== "MANUAL_QR") fail("ORDER_NOT_PAYABLE");
-  if (record.buyerClaimedPaidAt) return { orderNo: record.orderNo, buyerClaimedPaidAt: record.buyerClaimedPaidAt };
+  // State first, idempotency second: a claim on a closed/paid order is not
+  // a success just because an earlier claim timestamp exists.
   if (record.status !== "PENDING" || record.paymentStatus !== "UNPAID") fail("ORDER_NOT_PAYABLE");
-  const now = new Date();
-  const updated = await db
-    .update(order)
-    .set({ buyerClaimedPaidAt: now, updatedAt: now })
-    .where(and(eq(order.id, record.id), eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID"), isNull(order.buyerClaimedPaidAt)))
-    .returning({ buyerClaimedPaidAt: order.buyerClaimedPaidAt });
-  const claimedAt = updated[0]?.buyerClaimedPaidAt ?? now;
+  if (record.buyerClaimedPaidAt) return { orderNo: record.orderNo, buyerClaimedPaidAt: record.buyerClaimedPaidAt };
+  const now = Date.now();
+  // Claim transition and the merchant push event land in one batch: the
+  // CLAIMED orderEvent is only inserted when this call actually flips
+  // buyerClaimedPaidAt, so retries/races never enqueue duplicates and a
+  // lost race never enqueues at all. The event is dispatched by the
+  // scheduled order-event worker; with no push channel configured it is
+  // SKIPPED there, not an error here.
+  const results = await database.batch([
+    database.prepare("UPDATE `order` SET buyerClaimedPaidAt = ?, updatedAt = ? WHERE id = ? AND status = 'PENDING' AND paymentStatus = 'UNPAID' AND buyerClaimedPaidAt IS NULL").bind(now, now, record.id),
+    database.prepare("INSERT INTO orderEvent (eventKey, orderId, scene, status, attemptCount, availableAt, createdAt, updatedAt) SELECT 'order-claimed-paid:' || id, id, 'CLAIMED', 'PENDING', 0, ?, ?, ? FROM `order` WHERE id = ? AND buyerClaimedPaidAt = ? ON CONFLICT(eventKey) DO NOTHING").bind(now, now, now, record.id, now),
+  ]);
+  if (results[0]?.meta.changes !== 1) {
+    // Lost a race (concurrent claim, merchant confirm, auto-close):
+    // report the current state instead of fabricating a claim time.
+    const [current] = await selectOrder();
+    if (current?.status === "PENDING" && current.paymentStatus === "UNPAID" && current.buyerClaimedPaidAt) {
+      return { orderNo: current.orderNo, buyerClaimedPaidAt: current.buyerClaimedPaidAt };
+    }
+    fail("ORDER_NOT_PAYABLE");
+  }
   await new PaymentLogService(database).writeBestEffort({ orderId: record.id, provider: "MANUAL_QR", orderNo: record.orderNo, eventType: "BUYER_CLAIMED_PAID", verifyStatus: "PENDING", message: "买家已点击「我已付款」，等待商家确认到账", payload: { shortCode: manualQrShortCode(record.orderNo) } });
-  return { orderNo: record.orderNo, buyerClaimedPaidAt: claimedAt };
+  return { orderNo: record.orderNo, buyerClaimedPaidAt: new Date(now) };
 }
 
 export async function getOrderForQuery(database: D1Database, orderNo: string, ownerUserId: string | null, email?: string): Promise<QueriedOrder | null> {
@@ -603,7 +638,7 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
   if (!normalizedOrderNo) return null;
   const access = orderAccessCondition(ownerUserId, email);
   const db = createDrizzleDb(database);
-  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
+  const [record] = await db.select({ id: order.id, orderNo: order.orderNo, status: order.status, paymentStatus: order.paymentStatus, deliveryStatus: order.deliveryStatus, paymentProvider: order.paymentProvider, paymentChannel: order.paymentChannel, productName: order.productNameSnapshot, productSkuName: order.productSkuNameSnapshot, quantity: order.quantity, amount: order.amount, currency: order.currency, baseAmount: order.baseAmount, exchangeRate: order.exchangeRate, createdAt: order.createdAt, buyerClaimedPaidAt: order.buyerClaimedPaidAt, cancelledAt: order.cancelledAt, contactType: order.contactType, contactValue: order.contactValue, buyerNote: order.buyerNote }).from(order).where(and(eq(order.orderNo, normalizedOrderNo), access)).limit(1);
   if (!record) return null;
   const currency = isCurrencyCode(record.currency) ? record.currency : BASE_CURRENCY;
   const deliveries = await db.select({ contentSnapshot: orderDelivery.contentSnapshot }).from(orderDelivery).where(and(eq(orderDelivery.orderId, record.id), eq(orderDelivery.status, "SUCCESS"))).orderBy(asc(orderDelivery.id));
@@ -626,6 +661,11 @@ export async function getOrderForQuery(database: D1Database, orderNo: string, ow
     shortCode: manualQrShortCode(record.orderNo),
     buyerClaimedPaidAt: record.buyerClaimedPaidAt,
     cancelledAt: record.cancelledAt,
+    contactType: record.contactType,
+    // Internal placeholder emails are never stored on orders; guard anyway
+    // so the account.local domain can never surface in the buyer view.
+    contactValue: record.contactValue && !isUsernamePlaceholderEmail(record.contactValue) ? record.contactValue : null,
+    buyerNote: record.buyerNote,
     deliveries: deliveries.flatMap((item) => {
       if (!item.contentSnapshot) return [];
       try {
@@ -654,7 +694,7 @@ export async function closeExpiredPendingOrders(database: D1Database, cutoff: Da
       isNull(order.buyerClaimedPaidAt),
       lt(order.buyerClaimedPaidAt, new Date(cutoff.getTime() - (24 * 60 - 5) * 60 * 1000)),
     ),
-  )).limit(limit);
+  )).orderBy(asc(order.createdAt), asc(order.id)).limit(limit);
   let closed = 0;
   for (const record of records) if ((await closePendingOrder(database, record.id)).closed) closed += 1;
   return { scanned: records.length, closed };

@@ -6,7 +6,7 @@
       <Card>
         <CardHeader>
           <CardTitle>基本资料</CardTitle>
-          <CardDescription>修改当前管理员的昵称和登录邮箱。</CardDescription>
+          <CardDescription>{{ isUsernameAccount ? "修改当前管理员的昵称。登录账号不能在这里改。" : "修改当前管理员的昵称和登录邮箱。" }}</CardDescription>
         </CardHeader>
         <form class="flex flex-col gap-4" @submit.prevent="saveProfile">
           <CardContent class="grid gap-5">
@@ -15,8 +15,9 @@
               <Input id="name" v-model="profile.name" autocomplete="name" maxlength="100" required />
             </div>
             <div class="grid gap-2">
-              <Label for="email"><span class="text-destructive">*</span> 邮箱</Label>
-              <Input id="email" v-model="profile.email" type="email" autocomplete="email" maxlength="320" required />
+              <Label for="email"><span v-if="!isUsernameAccount" class="text-destructive">*</span> {{ isUsernameAccount ? "登录账号" : "邮箱" }}</Label>
+              <Input id="email" v-model="profile.email" :type="isUsernameAccount ? 'text' : 'email'" autocomplete="email" maxlength="320" :required="!isUsernameAccount" :disabled="isUsernameAccount" />
+              <p v-if="isUsernameAccount" class="text-xs text-muted-foreground">这是账号登录，没有绑定邮箱；登录账号已锁定。</p>
             </div>
             <div v-if="turnstileSiteKey" ref="turnstileElement" class="min-h-16" />
           </CardContent>
@@ -67,6 +68,7 @@ import { useTurnstile } from "@/lib/use-turnstile";
 import { toast } from "vue-sonner";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 
 const pageContext = usePageContext();
 const profile = reactive({ name: "", email: "" });
@@ -75,7 +77,8 @@ const savingProfile = ref(false);
 const savingPassword = ref(false);
 const emailCooldown = ref(0);
 let emailCooldownTimer: ReturnType<typeof setInterval> | undefined;
-const emailChanged = computed(() => profile.email.trim() !== (pageContext.user?.email?.trim() ?? ""));
+const isUsernameAccount = computed(() => Boolean(pageContext.user?.email && isUsernamePlaceholderEmail(pageContext.user.email)));
+const emailChanged = computed(() => !isUsernameAccount.value && profile.email.trim() !== (pageContext.user?.email?.trim() ?? ""));
 
 function startEmailCooldown() {
   emailCooldown.value = 60;
@@ -101,7 +104,7 @@ watch(
   () => pageContext.user,
   (user) => {
     profile.name = user?.name ?? "";
-    profile.email = user?.email ?? "";
+    profile.email = displayContactValue(user?.email) ?? "";
   },
   { immediate: true },
 );

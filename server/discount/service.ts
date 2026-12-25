@@ -68,9 +68,20 @@ export function maskDiscountError(cause: unknown): never {
 }
 
 export function discountAllowsProduct(productIds: string | null, productId: number) {
+  // Empty means unrestricted. A non-empty scope must be a clean CSV of
+  // positive product ids; anything malformed (letters, decimals, empty
+  // segments, zero/negative ids) fails closed instead of silently
+  // widening the coupon to every product.
   if (!productIds?.trim()) return true;
-  const allowed = productIds.split(",").map((value) => Number.parseInt(value.trim(), 10)).filter(Number.isInteger);
-  return allowed.length === 0 || allowed.includes(productId);
+  const allowed: number[] = [];
+  for (const segment of productIds.split(",")) {
+    const value = segment.trim();
+    if (!/^\d+$/.test(value)) return false;
+    const id = Number(value);
+    if (!Number.isSafeInteger(id) || id < 1) return false;
+    allowed.push(id);
+  }
+  return allowed.includes(productId);
 }
 
 export function validateDiscountCandidate(candidate: DiscountCandidate, productId: number, amount: number, now = Date.now()): ValidatedDiscount {

@@ -30,7 +30,6 @@ export const zhCNErrorMessages: Record<string, string> = {
   SITE_FOOTER_CODE_FORBIDDEN_TAG: "页脚代码不能包含 html、head、body 或 doctype 文档结构标签。",
   SITE_TIMEZONE_INVALID: "站点时区无效。",
   SITE_SETTINGS_NOT_FOUND: "站点配置不存在。",
-  REGISTRATION_EMAIL_REQUIRED: "开启注册前请先配置并启用邮件渠道。",
 
   ADMIN_NOT_FOUND: "管理员账号不存在。",
   ADMIN_SELF_STATUS_CHANGE_FORBIDDEN: "不能停用自己的管理员权限。",
@@ -127,6 +126,8 @@ export const zhCNErrorMessages: Record<string, string> = {
   DISCOUNT_MAX_USES_INVALID: "使用次数必须为正整数。",
   DISCOUNT_EXPIRES_AT_INVALID: "过期时间无效。",
   DISCOUNT_NOT_FOUND: "优惠券不存在。",
+  DISCOUNT_SCOPE_REQUIRED: "还没选适用商品：选至少一个商品，或明确打开「全部商品」后再保存。",
+  DISCOUNT_PRODUCT_NOT_FOUND: "适用商品里有已不存在的商品，请重新选择后再保存。",
 
   EMAIL_PROVIDER_INVALID: "邮件 Provider 配置无效，请检查必填字段。",
   EMAIL_PROVIDER_NAME_REQUIRED: "请填写邮件 Provider 名称。",
@@ -293,6 +294,9 @@ export const zhCNErrorMessages: Record<string, string> = {
   ORDER_NOT_PAYABLE: "当前订单状态不能补单。",
   ORDER_NOT_CANCELLABLE: "当前订单状态不能取消。",
   ORDER_CLAIMED_PAID_CANNOT_CANCEL: "你已声明付款，不能自助取消；如需取消请联系售后群。",
+  ORDER_CLAIMED_PAID: "你已声明付款，商家确认中，请勿重复付款。",
+  PLACEHOLDER_EMAIL_USERNAME_MISMATCH: "账号格式不正确，请检查后重试。",
+  PLACEHOLDER_EMAIL_NOT_ALLOWED: "该邮箱不能使用，请换一个。",
   ORDER_PAYMENT_EXCEPTION: "订单支付状态异常，请先核对支付记录。",
   ORDER_ALREADY_DELIVERED: "订单已发货，无需重复操作。",
   ORDER_CANNOT_CLOSE: "当前订单状态不能关闭。",

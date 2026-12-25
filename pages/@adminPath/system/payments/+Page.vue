@@ -98,6 +98,22 @@
                 <Switch id="payment-provider-enabled" v-model="newEnabled" />
               </Field>
             </FieldSet>
+            <FieldSet v-if="newProvider === 'MANUAL_QR'" class="mt-6 gap-4">
+              <FieldLegend>收款码图片</FieldLegend>
+              <FieldDescription>从相册选你的个人收款码图上传即可，买家下单时扫这个码付款。也可以在下面「连接参数」里粘贴图片链接，两种方式存的都是图片地址。</FieldDescription>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div v-for="qr in qrFields" :key="qr.key" class="grid gap-2 rounded-lg border p-3">
+                  <p class="text-sm font-medium">{{ qr.label }}</p>
+                  <img v-if="qrImageValue(qr.key)" :src="qrImageValue(qr.key)" :alt="`${qr.label}预览`" class="mx-auto aspect-square w-full max-w-56 rounded-md border object-contain" />
+                  <div v-else class="flex aspect-square w-full max-w-56 items-center justify-center justify-self-center rounded-md border border-dashed text-sm text-muted-foreground">还没有{{ qr.label }}</div>
+                  <input :ref="(el) => setQrFileInput(qr.key, el)" type="file" accept="image/*" class="hidden" @change="onQrFilePicked(qr.key, $event)" />
+                  <Button type="button" class="h-11 w-full" :disabled="qrUploadingKey !== null" @click="qrFileInputs[qr.key]?.click()">
+                    {{ qrUploadingKey === qr.key ? qrUploadStatus : qrImageValue(qr.key) ? "从相册换一张" : "从相册选图" }}
+                  </Button>
+                  <p v-if="qrUploadMessage[qr.key]" class="text-xs text-muted-foreground">{{ qrUploadMessage[qr.key] }}</p>
+                </div>
+              </div>
+            </FieldSet>
             <FieldSet v-if="currentDefinition" class="mt-6 gap-4">
               <FieldLegend>连接参数</FieldLegend>
               <div class="grid gap-y-5">
@@ -118,12 +134,24 @@
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>删除收款渠道</DialogTitle>
-          <DialogDescription>请确定所有进行中订单都已关闭，是否继续删除？</DialogDescription>
+          <DialogDescription>{{ deletingRow && isSoleEnabledProvider(deletingRow) ? "这是当前唯一启用的收款渠道，删掉后买家将无法下单付款，直到你重新添加并启用一个渠道。请确定所有进行中订单都已关闭，是否继续删除？" : "请确定所有进行中订单都已关闭，是否继续删除？" }}</DialogDescription>
         </DialogHeader>
         <p v-if="deletingRow" class="text-sm text-muted-foreground">即将删除：{{ deletingRow.name }}</p>
         <DialogFooter>
           <Button type="button" variant="outline" :disabled="deleting" @click="deleteOpen = false">取消</Button>
           <Button type="button" variant="destructive" :loading="deleting" :disabled="deleting" @click="confirmDelete">确认删除</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog v-model:open="soleChannelConfirmOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>停用唯一收款渠道？</DialogTitle>
+          <DialogDescription>这是当前唯一启用的收款渠道，停用后买家将无法下单付款，直到你重新启用一个渠道。确定要停用吗？</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="soleChannelBusy" @click="soleChannelConfirmOpen = false">先不停用</Button>
+          <Button type="button" variant="destructive" :disabled="soleChannelBusy" @click="confirmSoleChannelAction">{{ soleChannelBusy ? "处理中..." : "确认停用" }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -148,6 +176,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { runTelefunc } from "@/lib/telefunc-client";
+import { compressImageForUpload, uploadProductImage } from "@/lib/compress-image";
+import { PRODUCT_IMAGE_MAX_BYTES } from "@/lib/product-image";
 import { buildJsonFormSubmission, getJsonFormErrors, type JsonFormSubmitValues, type JsonFormValues } from "@/lib/json-form-values";
 import { formatDateInTimezone, useSiteTimezone } from "@/lib/site-timezone";
 import {
@@ -200,6 +230,75 @@ const newValues = ref<JsonFormValues>({});
 const newErrors = ref<Record<string, string>>({});
 const configuredSecrets = ref<string[]>([]);
 const displayNameTouched = ref(false);
+
+const qrFields = [
+  { key: "alipayQrImage", label: "支付宝收款码" },
+  { key: "wxpayQrImage", label: "微信收款码" },
+] as const;
+type QrFieldKey = (typeof qrFields)[number]["key"];
+const qrFileInputs = ref<Partial<Record<QrFieldKey, HTMLInputElement>>>({});
+const qrUploadingKey = ref<QrFieldKey | null>(null);
+const qrUploadStatus = ref("");
+const qrUploadMessage = ref<Partial<Record<QrFieldKey, string>>>({});
+function setQrFileInput(key: QrFieldKey, el: unknown) {
+  if (el instanceof HTMLInputElement) qrFileInputs.value[key] = el;
+}
+function qrImageValue(key: QrFieldKey): string {
+  const value = newValues.value[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+async function onQrFilePicked(key: QrFieldKey, event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || qrUploadingKey.value !== null) return;
+  qrUploadingKey.value = key;
+  qrUploadMessage.value = { ...qrUploadMessage.value, [key]: "" };
+  try {
+    qrUploadStatus.value = "正在处理图片…";
+    // Keep the original bytes when they already fit: a QR code stays sharpest
+    // uncompressed. Only oversized photos go through the cover compressor.
+    const blob = file.size <= PRODUCT_IMAGE_MAX_BYTES && ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)
+      ? file
+      : await compressImageForUpload(file);
+    qrUploadStatus.value = "上传中 0%";
+    const { url } = await uploadProductImage(blob, (percent) => { qrUploadStatus.value = `上传中 ${percent}%`; });
+    // The payment config validator requires an absolute http(s) URL, so store
+    // the uploaded image as a full URL on this site's origin.
+    newValues.value = { ...newValues.value, [key]: `${window.location.origin}${url}` };
+    qrUploadMessage.value = { ...qrUploadMessage.value, [key]: "图片已上传，保存渠道后买家就能扫这个码。" };
+    toast.success("收款码图片已上传。");
+  } catch (error) {
+    const message = error instanceof Error && error.message === "IMAGE_DECODE_FAILED"
+      ? "这张图打不开，请换一张照片。"
+      : error instanceof Error && error.message === "IMAGE_TOO_LARGE"
+        ? "图片太大了，请换一张小一点的。"
+        : error instanceof Error ? error.message : "图片上传失败，请重试。";
+    qrUploadMessage.value = { ...qrUploadMessage.value, [key]: message };
+    toast.error(message);
+  } finally {
+    qrUploadingKey.value = null;
+    qrUploadStatus.value = "";
+  }
+}
+
+const soleChannelConfirmOpen = ref(false);
+const soleChannelBusy = ref(false);
+let soleChannelAction: (() => Promise<void>) | null = null;
+function isSoleEnabledProvider(row: Provider) {
+  return row.isEnabled && providers.value.filter((item) => item.isEnabled).length === 1;
+}
+async function confirmSoleChannelAction() {
+  if (!soleChannelAction || soleChannelBusy.value) return;
+  soleChannelBusy.value = true;
+  try {
+    await soleChannelAction();
+    soleChannelConfirmOpen.value = false;
+    soleChannelAction = null;
+  } finally {
+    soleChannelBusy.value = false;
+  }
+}
 
 const deleteOpen = ref(false);
 const deleting = ref(false);
@@ -322,6 +421,11 @@ function validateCreate() {
   const errors = getJsonFormErrors(definition.fields, newValues.value, configuredSecrets.value);
   newErrors.value = errors;
   const messages = Object.values(errors);
+  if (newProvider.value === "MANUAL_QR") {
+    const channels = Array.isArray(newValues.value.channels) ? newValues.value.channels : [];
+    if (channels.includes("alipay") && !qrImageValue("alipayQrImage")) messages.push("启用了支付宝渠道，请先上传支付宝收款码图片（或粘贴图片链接）。");
+    if (channels.includes("wxpay") && !qrImageValue("wxpayQrImage")) messages.push("启用了微信渠道，请先上传微信收款码图片（或粘贴图片链接）。");
+  }
   if (!newName.value.trim()) messages.push("请填写渠道名称。");
   if (!newDisplayName.value.trim()) messages.push("请填写前端展示名。");
   if (messages.length) toast.error(messages.join(" "));
@@ -330,6 +434,16 @@ function validateCreate() {
 
 async function createProvider() {
   if (!validateCreate()) return;
+  const editingRow = editingId.value !== null ? providers.value.find((item) => item.id === editingId.value) : undefined;
+  if (editingRow && !newEnabled.value && isSoleEnabledProvider(editingRow)) {
+    soleChannelAction = () => doCreateProvider();
+    soleChannelConfirmOpen.value = true;
+    return;
+  }
+  await doCreateProvider();
+}
+
+async function doCreateProvider() {
   const definition = currentDefinition.value;
   if (!definition) return;
   const values: JsonFormSubmitValues = buildJsonFormSubmission(definition.fields, newValues.value);
@@ -366,6 +480,15 @@ async function createProvider() {
 }
 
 async function toggleEnabled(row: Provider) {
+  if (row.isEnabled && isSoleEnabledProvider(row)) {
+    soleChannelAction = () => doToggleEnabled(row);
+    soleChannelConfirmOpen.value = true;
+    return;
+  }
+  await doToggleEnabled(row);
+}
+
+async function doToggleEnabled(row: Provider) {
   updatingId.value = row.id;
   try {
     await runTelefunc(() => onSetPaymentProviderEnabled({ id: row.id, isEnabled: !row.isEnabled }), { successMessage: row.isEnabled ? "渠道已停用。" : "渠道已启用。" });
@@ -376,7 +499,6 @@ async function toggleEnabled(row: Provider) {
     updatingId.value = null;
   }
 }
-
 async function duplicate(row: Provider) {
   copyingId.value = row.id;
   try {

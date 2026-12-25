@@ -1,5 +1,5 @@
 import { telefuncAction } from "@/server/telefunc-action";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { discountAmountsToCents, discountAmountsToYuan } from "@/lib/discount-amounts";
 import { appError } from "@/lib/app-error";
 import { dateTimeInTimezone } from "@/lib/site-timezone";
@@ -16,13 +16,30 @@ function getAdminDb() {
 }
 function code(value: string) { const result = value.trim().toUpperCase(); if (!/^[A-Z0-9_-]{2,64}$/.test(result)) appError("DISCOUNT_CODE_INVALID"); return result; }
 function integer(value: number, field: string, min = 0) { if (!Number.isInteger(value) || value < min) appError(`${field}_INVALID`); return value; }
-function productIds(value?: string) { const ids = (value ?? "").split(",").map((item) => Number(item.trim())).filter((item) => Number.isInteger(item) && item > 0); return ids.length ? [...new Set(ids)].join(",") : null; }
+function parseProductIds(value?: string) { return [...new Set((value ?? "").split(",").map((item) => Number(item.trim())).filter((item) => Number.isInteger(item) && item > 0))]; }
 
 
 async function internalOnGetDiscountCodes() {
   const { db } = getAdminDb();
   const records = await db.select().from(discountCode).orderBy(asc(discountCode.createdAt), asc(discountCode.id));
-  return records.map((record) => ({ ...record, ...discountAmountsToYuan(record.type, record.value, record.minAmount) }));
+  // Resolve scope ids to product names for the admin list; ids whose product
+  // was deleted are counted separately instead of silently looking like
+  // "全部商品".
+  const scopedIds = [...new Set(records.flatMap((record) => parseProductIds(record.productIds ?? undefined)))];
+  const products = scopedIds.length
+    ? await db.select({ id: productV2.id, name: productV2.name }).from(productV2).where(inArray(productV2.id, scopedIds))
+    : [];
+  const nameById = new Map(products.map((product) => [product.id, product.name]));
+  return records.map((record) => {
+    const ids = parseProductIds(record.productIds ?? undefined);
+    const productNames = ids.map((id) => nameById.get(id)).filter((name): name is string => Boolean(name));
+    return {
+      ...record,
+      ...discountAmountsToYuan(record.type, record.value, record.minAmount),
+      productNames,
+      missingProductCount: ids.length - productNames.length,
+    };
+  });
 }
 
 async function internalOnGetDiscountProductOptions() {
@@ -39,7 +56,7 @@ async function internalOnGetDiscountCurrency() {
   return { currency: storeCurrency(settings), exchangeRate: storeExchangeRate(settings) };
 }
 
-async function internalOnSaveDiscountCode(input: { id?: number; code: string; type: DiscountType; value: string; minAmount?: string | null; maxUses?: number | null; productIds?: string; expiresAt?: string | null; isActive: boolean }) {
+async function internalOnSaveDiscountCode(input: { id?: number; code: string; type: DiscountType; value: string; minAmount?: string | null; maxUses?: number | null; productIds?: string; allProducts?: boolean; expiresAt?: string | null; isActive: boolean }) {
   const { database, db } = requireAdmin();
   const normalizedCode = code(input.code);
   const type: DiscountType = input.type === "PERCENT" ? "PERCENT" : "FIXED";
@@ -58,7 +75,18 @@ async function internalOnSaveDiscountCode(input: { id?: number; code: string; ty
       appError("DISCOUNT_EXPIRES_AT_INVALID");
     }
   }
-  const values = { code: normalizedCode, type, value, minAmount, maxUses, productIds: productIds(input.productIds), expiresAt, isActive: input.isActive, updatedAt: new Date() };
+  // Scope must be explicit: an empty product selection never silently means
+  // "全部商品" (e.g. after the previously selected products were deleted).
+  // The client must send allProducts=true to widen a coupon to everything.
+  const selectedIds = parseProductIds(input.productIds);
+  let scopedProductIds: string | null = null;
+  if (!input.allProducts) {
+    if (!selectedIds.length) appError("DISCOUNT_SCOPE_REQUIRED");
+    const existing = await db.select({ id: productV2.id }).from(productV2).where(inArray(productV2.id, selectedIds));
+    if (existing.length !== selectedIds.length) appError("DISCOUNT_PRODUCT_NOT_FOUND");
+    scopedProductIds = selectedIds.join(",");
+  }
+  const values = { code: normalizedCode, type, value, minAmount, maxUses, productIds: scopedProductIds, expiresAt, isActive: input.isActive, updatedAt: new Date() };
   try {
     if (input.id) {
       const [record] = await db.update(discountCode).set(values).where(eq(discountCode.id, input.id)).returning();

@@ -13,12 +13,38 @@ import { ORDER_PAYMENT_TIMEOUT_MS } from "@/lib/order-state";
 export { ORDER_PAYMENT_TIMEOUT_MS };
 export { UNVERIFIED_USER_RETENTION_MS };
 
+const RATE_LIMIT_PRUNE_BATCH_SIZE = 500;
+const RATE_LIMIT_PRUNE_MAX_BATCHES = 20;
+
+/**
+ * Delete expired fixed-window rate-limit rows (order requests, auth,
+ * password reset, verification — all share orderRequestRateLimit).
+ * Expired rows are inert (the upsert resets them), but one row per
+ * identity ever seen would otherwise grow the table forever. Batched so
+ * a huge backlog cannot turn one tick into a long write lock; leftovers
+ * are picked up by the next five-minute tick.
+ */
+export async function pruneExpiredRateLimits(database: D1Database, now = new Date()) {
+  let deleted = 0;
+  for (let batch = 0; batch < RATE_LIMIT_PRUNE_MAX_BATCHES; batch += 1) {
+    const result = await database
+      .prepare("DELETE FROM orderRequestRateLimit WHERE keyHash IN (SELECT keyHash FROM orderRequestRateLimit WHERE expiresAt <= ? ORDER BY expiresAt LIMIT ?)")
+      .bind(now.getTime(), RATE_LIMIT_PRUNE_BATCH_SIZE)
+      .run();
+    const changes = result.meta.changes ?? 0;
+    deleted += changes;
+    if (changes < RATE_LIMIT_PRUNE_BATCH_SIZE) break;
+  }
+  return deleted;
+}
+
 export async function runScheduledMaintenance(database: D1Database, runtime: Record<string, unknown>, now = new Date()) {
   const startedAt = now;
   const runFiveMinuteMaintenance = now.getUTCMinutes() % 5 === 0;
   let reconciliation: Awaited<ReturnType<typeof reconcilePendingAlipayPayments>> | null = null;
   let orderCleanup: Awaited<ReturnType<typeof closeExpiredPendingOrders>> | null = null;
   let recoveryChallengeCleanup: number | null = null;
+  let rateLimitCleanup: number | null = null;
   let unverifiedUserCleanup: { deletedUsers: number; deletedVerifications: number } | null = null;
   let automaticDelivery: Awaited<ReturnType<typeof processPendingAutomaticDeliveries>> | null = null;
   let orderEvents: Awaited<ReturnType<typeof processOrderEvents>> | null = null;
@@ -60,6 +86,15 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
       failedTasks += 1;
       failures.push(`恢复码清理: ${errorMessage(cause)}`);
       reportUnexpectedServerError("scheduled-recovery-challenge-cleanup", cause);
+    }
+
+    attemptedTasks += 1;
+    try {
+      rateLimitCleanup = await pruneExpiredRateLimits(database, now);
+    } catch (cause) {
+      failedTasks += 1;
+      failures.push(`限流表清理: ${errorMessage(cause)}`);
+      reportUnexpectedServerError("scheduled-rate-limit-cleanup", cause);
     }
 
     attemptedTasks += 1;
@@ -152,7 +187,7 @@ export async function runScheduledMaintenance(database: D1Database, runtime: Rec
     }
   }
 
-  return { runFiveMinuteMaintenance, reconciliation, orderCleanup, automaticDelivery, supplierOrders, supplierMaintenance, orderEvents, pushRetry, recoveryChallengeCleanup, unverifiedUserCleanup };
+  return { runFiveMinuteMaintenance, reconciliation, orderCleanup, automaticDelivery, supplierOrders, supplierMaintenance, orderEvents, pushRetry, recoveryChallengeCleanup, rateLimitCleanup, unverifiedUserCleanup };
 }
 
 function errorMessage(cause: unknown) {

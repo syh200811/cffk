@@ -19,6 +19,17 @@ export type DashboardData = {
   orderTrend: DashboardOrderTrendPoint[];
 };
 
+/** Today's paid amount (formatted), shared by the dashboard badge refresh. */
+export async function getTodayPaidAmount(database: D1Database): Promise<string> {
+  const db = createDrizzleDb(database);
+  const settings = await getSiteSettings(database);
+  const todayStart = dashboardTodayStart(new Date(), settings.timezone);
+  const [today] = await db.select({
+    todayPaidAmount: sql<number>`sum(case when ${order.paymentStatus} = 'PAID' then ${order.baseAmount} else 0 end)`,
+  }).from(order).where(gte(order.paidAt, todayStart));
+  return formatCnyMinor(today?.todayPaidAmount ?? 0);
+}
+
 export async function getDashboardData(database: D1Database): Promise<DashboardData> {
   const db = createDrizzleDb(database);
   const settings = await getSiteSettings(database);

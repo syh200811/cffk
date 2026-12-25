@@ -22,6 +22,7 @@ import {
   USERNAME_MIN_LENGTH,
   isValidUsername,
   isUsernamePlaceholderEmail,
+  placeholderSignUpAllowed,
 } from "@/lib/username-account";
 
 const APP_NAME = "CFFK 发卡";
@@ -163,11 +164,34 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
       user: {
         create: {
           before: async (user) => {
-            // Username + password accounts cannot verify a placeholder
-            // email, so mark them verified at creation; otherwise
-            // verified-only paths (change password, 2FA) would be dead ends.
             if (isUsernamePlaceholderEmail(user.email)) {
+              // Anti-squatting, enforced again at the database hook so no
+              // creation path (sign-up, admin create, setup) can register a
+              // placeholder email that is not exactly the placeholder of
+              // the username being created.
+              if (!placeholderSignUpAllowed(user.email, user.username)) {
+                throw new APIError("BAD_REQUEST", {
+                  code: "PLACEHOLDER_EMAIL_USERNAME_MISMATCH",
+                  message: "Placeholder email must match the username.",
+                });
+              }
+              // Username + password accounts cannot verify a placeholder
+              // email, so mark them verified at creation; otherwise
+              // verified-only paths (change password, 2FA) would be dead ends.
               return { data: { ...user, emailVerified: true } };
+            }
+          },
+        },
+        update: {
+          before: async (data) => {
+            // An existing account must never move onto the internal
+            // placeholder domain (change-email or any other update path);
+            // that would squat another username's placeholder address.
+            if (typeof data.email === "string" && isUsernamePlaceholderEmail(data.email)) {
+              throw new APIError("BAD_REQUEST", {
+                code: "PLACEHOLDER_EMAIL_NOT_ALLOWED",
+                message: "This email domain is reserved for username accounts.",
+              });
             }
           },
         },
@@ -246,6 +270,12 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
           const newEmail = typeof ctx.body?.newEmail === "string" ? ctx.body.newEmail.trim().toLowerCase() : "";
           if (!userId) throw new APIError("UNAUTHORIZED", { message: "Authentication is required." });
           if (!newEmail) throw new APIError("BAD_REQUEST", { message: "A new email is required." });
+          if (isUsernamePlaceholderEmail(newEmail)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "PLACEHOLDER_EMAIL_NOT_ALLOWED",
+              message: "This email domain is reserved for username accounts.",
+            });
+          }
           if (newEmail === session.user.email.toLowerCase()) {
             throw new APIError("BAD_REQUEST", { code: "EMAIL_IS_THE_SAME", message: "Email is the same." });
           }
@@ -269,7 +299,17 @@ export function getAuthConfig(runtime?: RuntimeAdapter, publicOrigin?: string, o
           return;
         }
 
-        if (ctx.path !== "/sign-up/email" || options.allowSetupRegistration) return;
+        if (ctx.path !== "/sign-up/email") return;
+        // Anti-squatting applies to every sign-up (including setup and
+        // admin-created accounts): a @account.local email must be exactly
+        // the placeholder of a valid username in the same request.
+        if (!placeholderSignUpAllowed(ctx.body?.email, ctx.body?.username)) {
+          throw new APIError("BAD_REQUEST", {
+            code: "PLACEHOLDER_EMAIL_USERNAME_MISMATCH",
+            message: "Placeholder email must match the username.",
+          });
+        }
+        if (options.allowSetupRegistration) return;
         if (!database) throw new APIError("INTERNAL_SERVER_ERROR", { message: "Registration settings are unavailable." });
 
         const settings = await getSiteSettings(database);

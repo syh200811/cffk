@@ -8,6 +8,7 @@
       <Button as-child><a href="/">{{ messages.errorPage.backHome }}</a></Button>
       <Button as-child variant="outline"><a href="/order">{{ messages.errorPage.lookupOrder }}</a></Button>
     </div>
+    <SupportGroupCard />
   </div>
 </template>
 
@@ -16,6 +17,7 @@ import { computed } from "vue";
 import { usePageContext } from "vike-vue/usePageContext";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import SupportGroupCard from "@/components/storefront/SupportGroupCard.vue";
 import { useStorefrontPreferences } from "@/lib/storefront-preferences";
 
 type ErrorPageContext = ReturnType<typeof usePageContext> & { is404?: boolean; abortReason?: unknown };

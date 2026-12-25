@@ -16,13 +16,13 @@
       </template>
       <template #cell-code="{ row }"><span class="font-mono font-medium">{{ row.code }}</span></template>
       <template #cell-rule="{ row }"><span>{{ ruleLabel(row) }}</span></template>
-      <template #cell-scope="{ row }"><span class="font-mono text-xs">{{ row.productIds || "全部商品" }}</span></template>
+      <template #cell-scope="{ row }"><span class="text-sm">{{ scopeLabel(row) }}</span></template>
       <template #cell-usedCount="{ value }"><span>{{ value }}</span></template>
       <template #cell-reservedCount="{ value }"><span>{{ value || 0 }}</span></template>
       <template #cell-maxUses="{ value }"><span>{{ value || "不限" }}</span></template>
       <template #cell-minAmount="{ row }"><span>{{ row.minAmount ? formatAmount(row.minAmount) : "不限" }}</span></template>
       <template #cell-expires="{ row }"><span class="whitespace-nowrap text-xs">{{ row.expiresAt ? formatDate(row.expiresAt) : "长期有效" }}</span></template>
-      <template #cell-status="{ row }"><Badge :variant="row.isActive ? 'secondary' : 'outline'">{{ row.isActive ? "启用" : "停用" }}</Badge></template>
+      <template #cell-status="{ row }"><Badge :variant="discountStatus(row).variant">{{ discountStatus(row).label }}</Badge></template>
       <template #actions="{ row }"><Button variant="ghost" size="sm" @click="editDiscount(row)">编辑</Button><Button variant="ghost" size="sm" @click="setStatus(row.id, !row.isActive)">{{ row.isActive ? "停用" : "启用" }}</Button></template>
       <template #pagination><Pagination :total="filteredDiscounts.length" :page="currentPage" :page-size="pageSize" @update:page="currentPage = $event" @update:page-size="pageSize = $event" /></template>
     </AdminDataTable>
@@ -34,7 +34,8 @@
           <DialogDescription>空值或 `0` 表示不限制最低金额、使用次数和有效期。固定金额与最低订单金额以人民币（CNY）录入，结算时按站点当前汇率换算。</DialogDescription>
         </DialogHeader>
         <form class="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]" @submit.prevent="saveDiscount">
-          <div class="min-h-0 overflow-y-auto px-6 py-5"><div class="grid gap-4"><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> 优惠券</span><Input v-model="form.code" required maxlength="64" placeholder="SUMMER2026" /></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>类型</span><Select v-model="form.type"><SelectTrigger class="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="FIXED">固定减免（CNY）</SelectItem><SelectItem value="PERCENT">百分比减免</SelectItem></SelectContent></Select></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ form.type === "FIXED" ? "优惠金额（CNY）" : "优惠百分比" }}</span><div class="flex min-w-0 items-center gap-2"><Input v-model="form.value" class="w-28" inputmode="decimal" :min="form.type === 'PERCENT' ? 1 : '0.01'" :max="form.type === 'PERCENT' ? 100 : undefined" required /><span v-if="form.type === 'FIXED'" class="shrink-0 text-xs font-normal text-muted-foreground">{{ currencyPreview(form.value) }}</span></div></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>最低订单金额（CNY）</span><div class="flex min-w-0 items-center gap-2"><Input v-model="form.minAmount" class="w-28" inputmode="decimal" placeholder="0 表示不限" /><span class="shrink-0 text-xs font-normal text-muted-foreground">{{ currencyPreview(form.minAmount, true) }}</span></div></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>最多使用次数</span><Input v-model.number="form.maxUses" type="number" min="0" /></label><div class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>适用商品</span><Combobox v-model="selectedProducts" multiple by="id"><ComboboxAnchor as-child><ComboboxTrigger as-child><Button type="button" variant="outline" class="h-9 w-full justify-between font-normal"><span class="truncate">{{ selectedProducts.length ? selectedProducts.map((product) => product.name).join("、") : "全部商品" }}</span><ChevronsUpDownIcon class="size-4 shrink-0 opacity-50" /></Button></ComboboxTrigger></ComboboxAnchor><ComboboxList class="w-[min(var(--reka-combobox-trigger-width),calc(100vw-2rem))]" align="start"><ComboboxInput placeholder="搜索商品名称或 Slug" /><ComboboxEmpty>没有匹配的商品。</ComboboxEmpty><ComboboxViewport class="max-h-[min(18rem,calc(100dvh-16rem))]"><ComboboxGroup><ComboboxItem v-for="product in products" :key="product.id" :value="product"><span class="border-input data-[selected=true]:border-primary data-[selected=true]:bg-primary data-[selected=true]:text-primary-foreground pointer-events-none size-4 shrink-0 rounded-sm border transition-all *:[svg]:opacity-0 data-[selected=true]:*:[svg]:opacity-100" :data-selected="selectedProducts.some((item) => item.id === product.id)"><CheckIcon class="size-3.5 text-current" /></span><span class="min-w-0"><span class="block truncate">{{ product.name }}</span><span class="block truncate text-xs text-muted-foreground">#{{ product.id }} · {{ product.slug }}</span></span></ComboboxItem></ComboboxGroup></ComboboxViewport></ComboboxList></Combobox></div><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>过期时间</span><DatePicker v-model="form.expiresAt" placeholder="选择过期日期" aria-label="选择优惠券过期日期" /></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>启用此优惠券</span><Switch v-model="form.isActive" /></label></div></div>
+          <div class="min-h-0 overflow-y-auto px-6 py-5"><div class="grid gap-4"><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> 优惠券</span><Input v-model="form.code" required maxlength="64" placeholder="SUMMER2026" /></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>类型</span><Select v-model="form.type"><SelectTrigger class="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="FIXED">固定减免（CNY）</SelectItem><SelectItem value="PERCENT">百分比减免</SelectItem></SelectContent></Select></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ form.type === "FIXED" ? "优惠金额（CNY）" : "优惠百分比" }}</span><div class="flex min-w-0 items-center gap-2"><Input v-model="form.value" class="w-28" inputmode="decimal" :min="form.type === 'PERCENT' ? 1 : '0.01'" :max="form.type === 'PERCENT' ? 100 : undefined" required /><span v-if="form.type === 'FIXED'" class="shrink-0 text-xs font-normal text-muted-foreground">{{ currencyPreview(form.value) }}</span></div></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>最低订单金额（CNY）</span><div class="flex min-w-0 items-center gap-2"><Input v-model="form.minAmount" class="w-28" inputmode="decimal" placeholder="0 表示不限" /><span class="shrink-0 text-xs font-normal text-muted-foreground">{{ currencyPreview(form.minAmount, true) }}</span></div></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>最多使用次数</span><Input v-model.number="form.maxUses" type="number" min="0" /></label><div class="grid gap-2"><div class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>适用商品</span><div class="flex items-center justify-between gap-3"><span class="text-sm font-normal text-muted-foreground">全部商品</span><Switch :model-value="scopeAll" aria-label="适用于全部商品" @update:model-value="setScopeAll" /></div></div><div v-if="!scopeAll" class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span></span><Combobox v-model="selectedProducts" multiple by="id"><ComboboxAnchor as-child><ComboboxTrigger as-child><Button type="button" variant="outline" class="h-9 w-full justify-between font-normal"><span class="truncate">{{ selectedProducts.length ? selectedProducts.map((product) => product.name).join("、") : "请选择适用商品" }}</span><ChevronsUpDownIcon class="size-4 shrink-0 opacity-50" /></Button></ComboboxTrigger></ComboboxAnchor><ComboboxList class="w-[min(var(--reka-combobox-trigger-width),calc(100vw-2rem))]" align="start"><ComboboxInput placeholder="搜索商品名称或 Slug" /><ComboboxEmpty>没有匹配的商品。</ComboboxEmpty><ComboboxViewport class="max-h-[min(18rem,calc(100dvh-16rem))]"><ComboboxGroup><ComboboxItem v-for="product in products" :key="product.id" :value="product"><span class="border-input data-[selected=true]:border-primary data-[selected=true]:bg-primary data-[selected=true]:text-primary-foreground pointer-events-none size-4 shrink-0 rounded-sm border transition-all *:[svg]:opacity-0 data-[selected=true]:*:[svg]:opacity-100" :data-selected="selectedProducts.some((item) => item.id === product.id)"><CheckIcon class="size-3.5 text-current" /></span><span class="min-w-0"><span class="block truncate">{{ product.name }}</span><span class="block truncate text-xs text-muted-foreground">#{{ product.id }} · {{ product.slug }}</span></span></ComboboxItem></ComboboxGroup></ComboboxViewport></ComboboxList></Combobox></div><p v-if="missingProductCount > 0 && !scopeAll" class="rounded-md border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-sm text-orange-700 dark:text-orange-300">原来选的适用商品里有 {{ missingProductCount }} 个已不存在，不会自动变成全部商品。请重新选择适用商品，或明确打开「全部商品」后再保存。</p><p v-else-if="!scopeAll && !selectedProducts.length" class="text-xs text-muted-foreground">还没选适用商品：选至少一个，或打开上面的「全部商品」。</p></div><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>过期时间</span><DatePicker v-model="form.expiresAt" placeholder="选择过期日期" aria-label="选择优惠券过期日期" /></label><label class="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4 text-sm font-medium"><span>启用此优惠券</span><Switch v-model="form.isActive" /></label></div></div>
+          <Alert v-if="dialogError" variant="destructive" class="mx-6 mb-4"><AlertTitle>没保存成功</AlertTitle><AlertDescription>{{ dialogError }}</AlertDescription></Alert>
           <DialogFooter class="border-t bg-background px-6 py-4"><DialogClose as-child><Button type="button" variant="outline">取消</Button></DialogClose><Button type="submit" :disabled="saving">{{ saving ? "保存中..." : form.id ? "保存优惠券" : "创建优惠券" }}</Button></DialogFooter>
         </form>
       </DialogContent>
@@ -43,7 +44,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import AdminDataTable, { type AdminTableColumn } from "@/components/admin/AdminDataTable.vue";
 import AdminPageHeader from "@/components/admin/AdminPageHeader.vue";
@@ -61,6 +62,7 @@ import { formatDateInTimezone, formatDateTimeInputInTimezone, useSiteTimezone } 
 import { convertFromBaseMinor, formatMinor, type CurrencyCode } from "@/lib/money";
 import { parseAmountToCents } from "@/lib/payment-utils";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
+import { toast } from "vue-sonner";
 import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
 import { onGetDiscountCodes, onGetDiscountCurrency, onGetDiscountProductOptions, onSaveDiscountCode, onSetDiscountCodeStatus } from "@/server/discount/admin.telefunc";
 
@@ -68,11 +70,15 @@ type Discount = Awaited<ReturnType<typeof onGetDiscountCodes>>[number];
 type ProductOption = Awaited<ReturnType<typeof onGetDiscountProductOptions>>[number];
 type Form = { id?: number; code: string; type: "FIXED" | "PERCENT"; value: string; minAmount: string; maxUses: number; productIds: string; expiresAt: string; isActive: boolean }; 
 const columns: AdminTableColumn<Discount>[] = [
-  { key: "code", label: "优惠券" }, { key: "rule", label: "规则" }, { key: "minAmount", label: "最低金额" }, { key: "scope", label: "适用范围" }, { key: "usedCount", label: "已用次数" }, { key: "reservedCount", label: "预占次数" }, { key: "maxUses", label: "使用上限" }, { key: "expires", label: "有效期" },
+  { key: "code", label: "优惠券" }, { key: "status", label: "状态" }, { key: "rule", label: "规则" }, { key: "minAmount", label: "最低金额" }, { key: "scope", label: "适用范围" }, { key: "usedCount", label: "已用次数" }, { key: "reservedCount", label: "预占次数" }, { key: "maxUses", label: "使用上限" }, { key: "expires", label: "有效期" },
 ];
 const discounts = ref<Discount[]>(getAdminListCache<Discount[]>("admin-discounts") ?? []);
 const products = ref<ProductOption[]>([]);
 const selectedProducts = ref<ProductOption[]>([]);
+const scopeAll = ref(true);
+const missingProductCount = ref(0);
+const scopeNeedsConfirm = ref(false);
+const dialogError = ref<string | null>(null);
 const loading = ref(false);
 const saving = ref(false);
 const error = ref<string | null>(null);
@@ -94,7 +100,15 @@ const timezone = useSiteTimezone();
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredDiscounts.value.length / pageSize.value)));
 const paginatedDiscounts = computed(() => filteredDiscounts.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value));
 function emptyForm(): Form { return { code: "", type: "FIXED", value: "1.00", minAmount: "", maxUses: 0, productIds: "", expiresAt: "", isActive: true }; }
-function resetForm() { Object.assign(form, emptyForm()); selectedProducts.value = []; }
+function resetForm() { Object.assign(form, emptyForm()); selectedProducts.value = []; scopeAll.value = true; missingProductCount.value = 0; scopeNeedsConfirm.value = false; dialogError.value = null; }
+function setScopeAll(value: unknown) {
+  scopeAll.value = value === true;
+  if (scopeAll.value) { scopeNeedsConfirm.value = false; dialogError.value = null; }
+}
+// Changing the selection is the explicit re-pick the missing-product warning
+// asks for; merely opening the dialog must not clear it.
+let initializingScope = false;
+watch(selectedProducts, () => { if (dialogOpen.value && !initializingScope) scopeNeedsConfirm.value = false; });
 function openCreate() { resetForm(); dialogOpen.value = true; }
 function search() { query.value = draftQuery.value; statusFilter.value = draftStatusFilter.value; currentPage.value = 1; }
 function resetFilters() { draftQuery.value = ""; draftStatusFilter.value = "ALL"; search(); }
@@ -110,9 +124,59 @@ function currencyPreview(value: string, zeroMeansUnlimited = false): string {
   if (cents === null || cents <= 0) return "";
   return `≈ ${formatMinor(convertFromBaseMinor(cents, storeCurrency.value, storeExchangeRate.value), storeCurrency.value)} ${storeCurrency.value}`;
 }
-async function saveDiscount() { saving.value = true; error.value = null; try { await runTelefunc(() => onSaveDiscountCode({ id: form.id, code: form.code, type: form.type, value: form.value, minAmount: form.minAmount || null, maxUses: form.maxUses || null, productIds: selectedProducts.value.map((product) => product.id).join(","), expiresAt: form.expiresAt ? `${form.expiresAt}T23:59` : null, isActive: form.isActive }), { notifyError: false }); dialogOpen.value = false; resetForm(); await loadDiscounts(); } catch (cause) { error.value = userErrorMessage(cause); } finally { saving.value = false; } }
+async function saveDiscount() {
+  dialogError.value = null;
+  if (!scopeAll.value && scopeNeedsConfirm.value) {
+    dialogError.value = `原来选的适用商品里有 ${missingProductCount.value} 个已不存在。请重新选择适用商品，或明确打开「全部商品」后再保存。`;
+    toast.error(dialogError.value);
+    return;
+  }
+  if (!scopeAll.value && !selectedProducts.value.length) {
+    dialogError.value = "还没选适用商品：选至少一个商品，或打开「全部商品」后再保存。";
+    toast.error(dialogError.value);
+    return;
+  }
+  saving.value = true;
+  error.value = null;
+  try {
+    await runTelefunc(() => onSaveDiscountCode({ id: form.id, code: form.code, type: form.type, value: form.value, minAmount: form.minAmount || null, maxUses: form.maxUses || null, allProducts: scopeAll.value, productIds: scopeAll.value ? "" : selectedProducts.value.map((product) => product.id).join(","), expiresAt: form.expiresAt ? `${form.expiresAt}T23:59` : null, isActive: form.isActive }), { notifyError: false });
+    dialogOpen.value = false;
+    resetForm();
+    toast.success("优惠券已保存。");
+    await loadDiscounts();
+  } catch (cause) {
+    // Keep the dialog open and show the reason inside it (the page-level
+    // alert sits behind the dialog on mobile).
+    dialogError.value = userErrorMessage(cause);
+    error.value = dialogError.value;
+    toast.error(dialogError.value);
+  } finally { saving.value = false; }
+}
 async function setStatus(id: number, isActive: boolean) { error.value = null; try { await runTelefunc(() => onSetDiscountCodeStatus({ id, isActive }), { notifyError: false }); await loadDiscounts(); } catch (cause) { error.value = userErrorMessage(cause); } }
-function editDiscount(item: Discount) { Object.assign(form, { id: item.id, code: item.code, type: item.type, value: item.value, minAmount: item.minAmount ?? "", maxUses: item.maxUses ?? 0, productIds: item.productIds ?? "", expiresAt: item.expiresAt ? toLocalDateTime(item.expiresAt).slice(0, 10) : "", isActive: item.isActive }); const selectedIds = new Set((item.productIds ?? "").split(",").map(Number)); selectedProducts.value = products.value.filter((product) => selectedIds.has(product.id)); dialogOpen.value = true; }
+function editDiscount(item: Discount) {
+  Object.assign(form, { id: item.id, code: item.code, type: item.type, value: item.value, minAmount: item.minAmount ?? "", maxUses: item.maxUses ?? 0, productIds: item.productIds ?? "", expiresAt: item.expiresAt ? toLocalDateTime(item.expiresAt).slice(0, 10) : "", isActive: item.isActive });
+  const selectedIds = (item.productIds ?? "").split(",").map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  scopeAll.value = selectedIds.length === 0;
+  initializingScope = true;
+  selectedProducts.value = products.value.filter((product) => selectedIds.includes(product.id));
+  void nextTick(() => { initializingScope = false; });
+  missingProductCount.value = Math.max(item.missingProductCount ?? 0, selectedIds.length - selectedProducts.value.length);
+  scopeNeedsConfirm.value = missingProductCount.value > 0;
+  dialogError.value = null;
+  dialogOpen.value = true;
+}
+function scopeLabel(item: Discount) {
+  if (!item.productIds) return "全部商品";
+  const names = item.productNames?.length ? item.productNames.join("、") : "";
+  const missing = item.missingProductCount ? `已删除商品 ×${item.missingProductCount}` : "";
+  return [names, missing].filter(Boolean).join("、") || "适用商品已删除";
+}
+function discountStatus(item: Discount): { label: string; variant: "default" | "secondary" | "destructive" | "outline" } {
+  if (!item.isActive) return { label: "停用", variant: "outline" };
+  if (item.expiresAt && new Date(item.expiresAt).getTime() < Date.now()) return { label: "已过期", variant: "destructive" };
+  if (item.maxUses && item.usedCount >= item.maxUses) return { label: "已用完", variant: "secondary" };
+  return { label: "启用", variant: "default" };
+}
 function ruleLabel(item: Discount) { return item.type === "FIXED" ? `减免 ${formatAmount(item.value)}` : `减免 ${item.value}%`; }
 function formatAmount(value: string) { return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" }).format(Number(value)); }
 function formatDate(value: Date | string | number) { return formatDateInTimezone(value, timezone.value); }

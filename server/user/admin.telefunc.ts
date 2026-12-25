@@ -6,6 +6,7 @@ import { appError } from "@/lib/app-error";
 import { requireAdmin } from "@/server/telefunc-context";
 import { telefuncAction } from "@/server/telefunc-action";
 import { cleanupAllUnverifiedUsers, countEligibleUnverifiedUsers, deleteSingleAdminUser, pruneExpiredVerifications } from "./cleanup";
+import { displayContactValue, isUsernamePlaceholderEmail } from "@/lib/username-account";
 
 function text(value: unknown, code: string, maxLength: number) {
   if (typeof value !== "string") appError(code);
@@ -53,7 +54,13 @@ async function internalOnGetAdminUsers(input?: { query?: string; page?: number; 
   ]);
 
   return {
-    users,
+    // Username accounts carry an internal placeholder email; never expose it
+    // to the admin UI — show "@username" and flag the account kind instead.
+    users: users.map((record) => ({
+      ...record,
+      email: displayContactValue(record.email) ?? record.email,
+      isUsernameAccount: isUsernamePlaceholderEmail(record.email),
+    })),
     total: totalRows[0]?.value ?? 0,
     unverifiedCount,
     page,
@@ -95,9 +102,7 @@ async function internalOnUpdateAdminUser(input: { userId?: unknown; name?: unkno
   const { db, runtime } = requireAdmin();
   const userId = text(input?.userId, "ADMIN_USER_NOT_FOUND", 255);
   const name = text(input?.name, "ADMIN_USER_NAME_INVALID", 100);
-  const email = text(input?.email, "ADMIN_USER_EMAIL_INVALID", 320).toLowerCase();
   const password = input?.password === undefined || input.password === null ? "" : typeof input.password === "string" ? input.password : appError("ADMIN_USER_PASSWORD_INVALID");
-  if (!/^\S+@\S+\.\S+$/.test(email)) appError("ADMIN_USER_EMAIL_INVALID");
   if (password && (password.length < 8 || password.length > 128)) appError("ADMIN_USER_PASSWORD_INVALID");
 
   const [target] = await db.select({ id: user.id, email: user.email })
@@ -106,6 +111,14 @@ async function internalOnUpdateAdminUser(input: { userId?: unknown; name?: unkno
     .where(and(eq(user.id, userId), isNull(adminBootstrap.userId)))
     .limit(1);
   if (!target) appError("ADMIN_USER_NOT_FOUND");
+
+  // Username accounts: the placeholder email is their login identity, so it
+  // is locked — editing only changes the nickname / resets the password and
+  // any email value sent by the client is ignored.
+  const email = isUsernamePlaceholderEmail(target.email)
+    ? target.email
+    : text(input?.email, "ADMIN_USER_EMAIL_INVALID", 320).toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) appError("ADMIN_USER_EMAIL_INVALID");
 
   const [existing] = await db.select({ id: user.id }).from(user).where(and(eq(user.email, email), ne(user.id, userId))).limit(1);
   if (existing) appError("ADMIN_USER_EMAIL_CONFLICT");

@@ -168,7 +168,7 @@ function save() {
   if (originalPrice) {
     const cents = parseAmountToCents(originalPrice);
     if (!cents || cents < 1) {
-      error.value = "原价必须为大于 0 的有效金额。";
+      error.value = "原价必须为大于 0 的金额，最多两位小数，例如 99.00。";
       return;
     }
   }
@@ -176,7 +176,7 @@ function save() {
   if (costPrice) {
     const cents = parseAmountToCents(costPrice);
     if (cents === null || cents < 0) {
-      error.value = "成本价必须为有效金额（不能为负数）。";
+      error.value = "成本价必须为有效金额（不能为负数，最多两位小数）。";
       return;
     }
   }
@@ -198,7 +198,7 @@ function save() {
       const priceText = tier.price.trim();
       const cents = parseAmountToCents(priceText);
       if (!cents || cents < 1) {
-        error.value = `起购 ${qty} 件的批发单价必须为大于 0 的有效金额。`;
+        error.value = `起购 ${qty} 件的批发单价必须为大于 0 的金额，最多两位小数。`;
         return;
       }
       seen.add(qty);

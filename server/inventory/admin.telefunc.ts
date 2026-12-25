@@ -154,22 +154,30 @@ async function internalOnImportCards(input: { productId: number; productSkuId: n
   const { database, db } = requireAdmin();
   const productId = positiveInteger(input.productId, "PRODUCT_ID");
   const productSkuId = await resolveCardSku(db, productId, input.productSkuId);
-  const contents = [...new Set(input.content.split(/\r?\n/).map((item) => item.trim()).filter(Boolean))];
+  const lines = input.content.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const contents = [...new Set(lines)];
   if (!contents.length) appError("CARD_CONTENT_REQUIRED");
   if (contents.length > 1000) appError("CARD_IMPORT_LIMIT_EXCEEDED");
 
   const now = Date.now();
   const batchNo = input.batchNo?.trim() || null;
   const importBatchSize = 50;
+  // Dedupe against cards already in the library for this SKU (any status:
+  // re-importing a sold secret would deliver it twice). The NOT EXISTS
+  // guard makes each insert atomic, and changes() reports what really
+  // landed, so skipped covers in-input duplicates and existing cards.
   const statement = database.prepare(
     `INSERT INTO card (productId, productSkuId, content, status, batchNo, createdAt, updatedAt)
-     VALUES (?, ?, ?, 'UNUSED', ?, ?, ?)`,
+     SELECT ?, ?, ?, 'UNUSED', ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM card WHERE productSkuId = ? AND content = ?)`,
   );
+  let imported = 0;
   for (let offset = 0; offset < contents.length; offset += importBatchSize) {
     const batch = contents.slice(offset, offset + importBatchSize);
-    await database.batch(batch.map((content) => statement.bind(productId, productSkuId, content, batchNo, now, now)));
+    const results = await database.batch(batch.map((content) => statement.bind(productId, productSkuId, content, batchNo, now, now, productSkuId, content)));
+    imported += results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0);
   }
-  return { imported: contents.length };
+  return { imported, skipped: lines.length - imported };
 }
 
 async function internalOnDeleteCard(input: { id: number }) {

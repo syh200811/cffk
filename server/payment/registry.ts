@@ -143,7 +143,13 @@ export const paymentProviderDefinitions: Record<PaymentProviderKind, ProviderDef
     defaults: { schemaVersion: 1, channels: ["alipay", "wxpay"], alipayQrImage: "", wxpayQrImage: "", notice: "", returnUrl: "" },
     parseConfig: parseManualQrConfig,
     getChannels: (config) => "channels" in config ? config.channels : [],
-    createAdapter: (config) => createProviderAdapter("MANUAL_QR", config),
+    createAdapter: (config) => {
+      // MANUAL_QR has no callback; a notifyUrl injected by generic admin
+      // save flows must never reach (or break) the adapter config parse.
+      const rest = { ...config };
+      delete rest.notifyUrl;
+      return createProviderAdapter("MANUAL_QR", rest);
+    },
     supportedCurrencies: ["CNY"],
     callbackResponse: "text",
   },
@@ -208,12 +214,19 @@ export function parseProviderConfig(provider: string, configJson: string) {
   let value: unknown;
   try { value = JSON.parse(configJson); } catch { throw new Error("PAYMENT_CONFIG_INVALID"); }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("PAYMENT_CONFIG_INVALID");
+  const record = { ...(value as Record<string, unknown>) };
+  // MANUAL_QR has no payment callback, but generic admin save flows may
+  // have stored a notifyUrl alongside its config. Ignore that one key
+  // (whatever its value) instead of silently marking the whole provider
+  // invalid and dropping it from the storefront. Every other unknown key
+  // still fails validation below.
+  if (provider === "MANUAL_QR") delete record.notifyUrl;
   const allowed = new Set(["schemaVersion", ...definition.fields.map((field) => field.key)]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("PAYMENT_CONFIG_INVALID");
+  if (Object.keys(record).some((key) => !allowed.has(key))) throw new Error("PAYMENT_CONFIG_INVALID");
   // Validate against the same defaults the admin form pre-fills so fields added
   // after a configuration was stored do not invalidate it.
-  validateJsonFormValues(definition.fields, { ...definition.defaults, ...(value as Record<string, unknown>) });
-  return definition.parseConfig(configJson);
+  validateJsonFormValues(definition.fields, { ...definition.defaults, ...record });
+  return definition.parseConfig(JSON.stringify(record));
 }
 
 export function validateProviderRegistry() {

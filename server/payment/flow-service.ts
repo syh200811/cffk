@@ -127,11 +127,15 @@ export class PaymentFlowService {
     if (!orderNo.trim()) appError("ORDER_NOT_FOUND");
     const db = createDrizzleDb(this.database);
     const [record] = await db
-      .select({ id: order.id, orderNo: order.orderNo, amount: order.amount, currency: order.currency, exchangeRate: order.exchangeRate, quantity: order.quantity, productId: order.productId, productSkuId: order.productSkuId, deliveryType: order.deliveryTypeSnapshot, physicalStockReserved: order.physicalStockReserved, paymentProvider: order.paymentProvider, paymentProviderId: order.paymentProviderId, paymentChannel: order.paymentChannel, locale: order.locale })
+      .select({ id: order.id, orderNo: order.orderNo, amount: order.amount, currency: order.currency, exchangeRate: order.exchangeRate, quantity: order.quantity, productId: order.productId, productSkuId: order.productSkuId, deliveryType: order.deliveryTypeSnapshot, physicalStockReserved: order.physicalStockReserved, buyerClaimedPaidAt: order.buyerClaimedPaidAt, paymentProvider: order.paymentProvider, paymentProviderId: order.paymentProviderId, paymentChannel: order.paymentChannel, locale: order.locale })
       .from(order)
       .where(and(eq(order.orderNo, orderNo.trim()), access, eq(order.status, "PENDING"), eq(order.paymentStatus, "UNPAID")))
       .limit(1);
     if (!record) appError("ORDER_NOT_FOUND");
+    // Buyer already declared "I have paid": never hand out a fresh payment
+    // QR/code for this order again, or they may pay twice while the
+    // merchant is confirming receipt.
+    if (record.buyerClaimedPaidAt) appError("ORDER_CLAIMED_PAID");
 
     if (record.deliveryType === "CARD_AUTO") {
       if (record.productSkuId === null) appError("PRODUCT_SKU_NOT_AVAILABLE");

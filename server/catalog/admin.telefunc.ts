@@ -266,8 +266,19 @@ async function internalOnSaveCategory(input: { id?: number; name: string; slug?:
   const now = new Date();
   const name = requiredText(input.name, "CATEGORY_NAME_REQUIRED", 120, "CATEGORY_NAME_TOO_LONG");
 
+  // The default category may be renamed (display name / description / sort /
+  // translations), but its slug and top-level position are identity: the
+  // storefront and product creation look it up by slug "default".
+  let isDefaultCategory = false;
+  if (input.id !== undefined) {
+    const [current] = await db.select({ slug: category.slug }).from(category).where(eq(category.id, input.id)).limit(1);
+    isDefaultCategory = current?.slug === "default";
+  }
+
   let parentId: number | null = null;
-  if (input.parentId === undefined && input.id !== undefined) {
+  if (isDefaultCategory) {
+    parentId = null;
+  } else if (input.parentId === undefined && input.id !== undefined) {
     // Clients from before the hierarchy feature omit the field; keep the current parent.
     const [current] = await db.select({ parentId: category.parentId }).from(category).where(eq(category.id, input.id)).limit(1);
     parentId = current?.parentId ?? null;
@@ -285,7 +296,7 @@ async function internalOnSaveCategory(input: { id?: number; name: string; slug?:
 
   const values = {
     name,
-    slug: resolveSlug(input.slug, name, "SLUG_REQUIRED"),
+    slug: isDefaultCategory ? "default" : resolveSlug(input.slug, name, "SLUG_REQUIRED"),
     parentId,
     // A featured category must stay top-level; moving it under a parent clears the flag.
     ...(parentId !== null && input.id !== undefined ? { isFeatured: false } : {}),

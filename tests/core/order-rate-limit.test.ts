@@ -14,7 +14,7 @@ import { createTestDatabase } from "../helpers/sqlite-d1.ts";
 describe("public order request rate limiting", () => {
   test("uses separate guest and account limits per action", () => {
     assert.equal(orderRequestLimit("QUERY", false), 180);
-    assert.equal(orderRequestLimit("RESUME", false), 3);
+    assert.equal(orderRequestLimit("RESUME", false), 10);
     assert.equal(orderRequestLimit("RECOVERY", false), 3);
     assert.equal(orderRequestLimit("PREVIEW_DISCOUNT", false), 20);
     assert.equal(orderRequestLimit("PREVIEW_DISCOUNT", true), 60);
@@ -42,7 +42,7 @@ describe("public order request rate limiting", () => {
     const input = { action: "RESUME" as const, userId: null, clientIp: "203.0.113.8" };
 
     try {
-      for (let count = 0; count < 3; count += 1) {
+      for (let count = 0; count < orderRequestLimit("RESUME", false); count += 1) {
         await enforceOrderRequestRateLimit(database, { ...input, now: base });
       }
       assert.equal(

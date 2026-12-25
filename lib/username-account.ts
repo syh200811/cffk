@@ -27,6 +27,20 @@ export function isUsernamePlaceholderEmail(email: string): boolean {
   return email.trim().toLowerCase().endsWith(`@${USERNAME_PLACEHOLDER_DOMAIN}`);
 }
 
+/**
+ * Anti-squatting guard for sign-up: a placeholder email is only legitimate
+ * when it is exactly the placeholder derived from a valid username supplied
+ * in the same request. Without this, anyone could register
+ * `victim@account.local` with no (or a different) username and permanently
+ * block the real `victim` username account, since the placeholder email is
+ * unique. Real (non-placeholder) emails always pass this check.
+ */
+export function placeholderSignUpAllowed(email: unknown, username: unknown): boolean {
+  if (typeof email !== "string" || !isUsernamePlaceholderEmail(email)) return true;
+  if (typeof username !== "string" || !isValidUsername(username)) return false;
+  return email.trim().toLowerCase() === usernamePlaceholderEmail(username);
+}
+
 /** Username embedded in a placeholder email, or null for real emails. */
 export function placeholderUsername(email: string | null | undefined): string | null {
   const normalized = email?.trim().toLowerCase() ?? "";

@@ -30,7 +30,6 @@ export const zhTWErrorMessages: Record<string, string> = {
   SITE_FOOTER_CODE_FORBIDDEN_TAG: "頁尾程式碼不能包含 html、head、body 或 doctype 文件結構標籤。",
   SITE_TIMEZONE_INVALID: "網站時區無效。",
   SITE_SETTINGS_NOT_FOUND: "網站設定不存在。",
-  REGISTRATION_EMAIL_REQUIRED: "開啟註冊前請先設定並啟用郵件管道。",
 
   ADMIN_NOT_FOUND: "管理員帳號不存在。",
   ADMIN_SELF_STATUS_CHANGE_FORBIDDEN: "不能停用自己的管理員權限。",
@@ -127,6 +126,8 @@ export const zhTWErrorMessages: Record<string, string> = {
   DISCOUNT_MAX_USES_INVALID: "使用次數必須為正整數。",
   DISCOUNT_EXPIRES_AT_INVALID: "到期時間無效。",
   DISCOUNT_NOT_FOUND: "優惠券不存在。",
+  DISCOUNT_SCOPE_REQUIRED: "還沒選適用商品：選至少一個商品，或明確開啟「全部商品」後再儲存。",
+  DISCOUNT_PRODUCT_NOT_FOUND: "適用商品裡有已不存在的商品，請重新選擇後再儲存。",
 
   EMAIL_PROVIDER_INVALID: "郵件 Provider 設定無效，請檢查必填欄位。",
   EMAIL_PROVIDER_NAME_REQUIRED: "請填寫郵件 Provider 名稱。",
@@ -293,6 +294,9 @@ export const zhTWErrorMessages: Record<string, string> = {
   ORDER_NOT_PAYABLE: "目前訂單狀態無法補付款。",
   ORDER_NOT_CANCELLABLE: "目前訂單狀態無法取消。",
   ORDER_CLAIMED_PAID_CANNOT_CANCEL: "你已聲明付款，不能自助取消；如需取消請聯繫售後群。",
+  ORDER_CLAIMED_PAID: "你已聲明付款，商家確認中，請勿重複付款。",
+  PLACEHOLDER_EMAIL_USERNAME_MISMATCH: "帳號格式不正確，請檢查後重試。",
+  PLACEHOLDER_EMAIL_NOT_ALLOWED: "該信箱不能使用，請換一個。",
   ORDER_PAYMENT_EXCEPTION: "訂單付款狀態異常，請先核對付款記錄。",
   ORDER_ALREADY_DELIVERED: "訂單已出貨，無需重複操作。",
   ORDER_CANNOT_CLOSE: "目前訂單狀態無法關閉。",
