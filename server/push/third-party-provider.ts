@@ -91,6 +91,26 @@ export async function sendThirdPartyPush(config: ThirdPartyProviderConfig, varia
   return { messageId };
 }
 
+export const wecomRobotExample = JSON.stringify({
+  schemaVersion: 1,
+  endpoint: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=请替换为你的群机器人KEY",
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: { msgtype: "text", text: { content: "{{title}}\n{{content}}" } },
+  success: { field: "errcode", value: 0 },
+  timeoutMs: 10_000,
+}, null, 2);
+
+export const wxPusherExample = JSON.stringify({
+  schemaVersion: 1,
+  endpoint: "https://wxpusher.zjiecode.com/api/send/message/simple-push",
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: { spt: "请替换为你的SPT", content: "{{title}}\n{{content}}", summary: "{{title}}", contentType: 1 },
+  success: { field: "code", value: 1000 },
+  timeoutMs: 10_000,
+}, null, 2);
+
 export const serverChanExample = JSON.stringify({
   schemaVersion: 1,
   endpoint: "https://sctapi.ftqq.com/请替换为你的SENDKEY.send",

@@ -6,7 +6,7 @@ import { telefuncAction } from "@/server/telefunc-action";
 import { sendWechat } from "@/server/push/service";
 import { getSiteSettings } from "@/server/site/public-settings";
 import { requireAdmin } from "@/server/telefunc-context";
-import { formatThirdPartyProviderConfig, parseThirdPartyProviderConfig, serverChanExample } from "./third-party-provider";
+import { formatThirdPartyProviderConfig, parseThirdPartyProviderConfig, serverChanExample, wecomRobotExample, wxPusherExample } from "./third-party-provider";
 
 function requiredName(value: unknown) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > 120) appError("THIRD_PARTY_NAME_INVALID");
@@ -24,6 +24,8 @@ async function getThirdPartyProviders() {
     .from(pushChannelConfig).where(eq(pushChannelConfig.channel, "WECHAT")).orderBy(asc(pushChannelConfig.id));
   return {
     example: serverChanExample,
+    wecomExample: wecomRobotExample,
+    wxPusherExample,
     providers: records.map((record) => {
       try {
         return { ...record, configJson: formatThirdPartyProviderConfig(parseThirdPartyProviderConfig(record.configJson)), configurationError: false };
