@@ -118,14 +118,40 @@ const submit = handleSubmit(async ({ confirmPassword: _confirmPassword, username
     });
     if (result.error) {
       resetTurnstile();
-      const errorRecord = result.error as { code?: unknown; status?: unknown };
+      const errorRecord = result.error as { code?: unknown; status?: unknown; message?: unknown };
       const code = typeof errorRecord.code === "string" ? errorRecord.code.trim().toUpperCase() : "";
-      if (classifyAuthError(result.error) === "captcha") {
+      const message = typeof errorRecord.message === "string" ? errorRecord.message : "";
+      const kind = classifyAuthError(result.error);
+      if (kind === "captcha") {
         toast.error(messages.value.auth.signup.captchaFailed);
+        return;
+      }
+      if (kind === "rateLimited") {
+        toast.error(messages.value.auth.signup.rateLimited);
         return;
       }
       if (code === "USERNAME_IS_ALREADY_TAKEN" || code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" || code === "USER_ALREADY_EXISTS" || errorRecord.status === 422) {
         toast.error(messages.value.auth.signup.usernameTaken);
+        return;
+      }
+      if (code === "PASSWORD_TOO_SHORT") {
+        toast.error(messages.value.auth.signup.passwordTooShort);
+        return;
+      }
+      if (code === "PASSWORD_TOO_LONG") {
+        toast.error(messages.value.auth.signup.passwordTooLong);
+        return;
+      }
+      if (code.startsWith("USERNAME_") || code === "INVALID_USERNAME") {
+        toast.error(messages.value.auth.signup.usernameInvalid);
+        return;
+      }
+      if (message.includes("未开启注册") || message.includes("未開啟註冊")) {
+        toast.error(messages.value.auth.signup.disabled);
+        return;
+      }
+      if (code === "SITE_URL_REQUIRED" || code === "SIGN_UP_UNAVAILABLE" || errorRecord.status === 503) {
+        toast.error(messages.value.auth.signup.serverNotReady);
         return;
       }
       toast.error(messages.value.auth.signup.failed);

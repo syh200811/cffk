@@ -7,7 +7,7 @@ import {
 import { betterAuth } from "better-auth";
 import { getAuthConfig } from "./better-auth";
 import { resolveRequestLocale, type StorefrontLocale } from "@/lib/i18n/locale";
-import { resolveAuthOrigin, rewriteRequestOrigin, withAuthNoStore } from "./auth-origin";
+import { isUsernamePlaceholderSignUp, resolveAuthOrigin, rewriteRequestOrigin, withAuthNoStore } from "./auth-origin";
 import { appendSessionCookies, extractSetCookies, shouldSkipSessionMiddleware } from "./auth/session-policy";
 import { eq } from "drizzle-orm";
 import { schema } from "../database/drizzle/schema";
@@ -148,7 +148,11 @@ export const betterAuthHandler = enhance(
     // These endpoints put a link in an outgoing email. They must only use the
     // administrator-configured site URL, so fail fast rather than letting
     // Better Auth derive a link base from the request Host.
-    if (!publicOrigin && authRequest.method === "POST" && EMAIL_LINK_PATHS.some((suffix) => authPath.endsWith(suffix))) {
+    // Username sign-up uses a placeholder email and sends no mail, so the
+    // site-URL gate below must not block it (it broke buyer registration on
+    // stores that never configured a site URL).
+    const usernameSignUp = isEmailSignUp && (await isUsernamePlaceholderSignUp(authRequest));
+    if (!publicOrigin && !usernameSignUp && authRequest.method === "POST" && EMAIL_LINK_PATHS.some((suffix) => authPath.endsWith(suffix))) {
       return withAuthNoStore(Response.json(
         { code: "SITE_URL_REQUIRED", message: "Set the site URL in system settings before using email authentication." },
         { status: 503 },

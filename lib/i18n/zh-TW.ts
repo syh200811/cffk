@@ -199,6 +199,8 @@ export default {
       passwordTooLong: "密碼不能超過 128 個字元。",
       passwordsMismatch: "兩次輸入的密碼不一致。",
       failed: "註冊未能完成，請檢查填寫資訊或稍後再試。",
+      rateLimited: "註冊太頻繁了，請等一會兒再試。",
+      serverNotReady: "註冊暫時不可用，商家還沒配置好，請稍後再試或聯絡商家。",
       emailAlreadyExists: "該電子郵件已被註冊，請直接前往登入。",
       submitted: "註冊成功，正在為你登入。",
       requestFailed: "系統異常，請稍後再試。",

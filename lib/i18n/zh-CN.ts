@@ -176,6 +176,8 @@ const messages = {
       passwordTooLong: "密码不能超过 128 位字符。",
       passwordsMismatch: "两次输入的密码不一致。",
       failed: "注册未能完成，请检查填写的信息或稍后重试。",
+      rateLimited: "注册太频繁了，请等一会儿再试。",
+      serverNotReady: "注册暂时不可用，商家还没配置好，请稍后再试或联系商家。",
       emailAlreadyExists: "该邮箱已被注册，请直接前往登录。",
       submitted: "注册成功，正在为你登录。",
       requestFailed: "接口异常，请稍后重试。",

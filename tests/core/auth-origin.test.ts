@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RuntimeAdapter } from "@universal-middleware/core";
 import { eq } from "drizzle-orm";
-import { resolveAuthOrigin } from "../../server/auth-origin.ts";
+import { isUsernamePlaceholderSignUp, resolveAuthOrigin } from "../../server/auth-origin.ts";
 import { invalidateSiteSettings } from "../../server/site/public-settings";
 import { createDrizzleDb } from "../../database/drizzle";
 import { siteSetting } from "../../database/drizzle/schema";
@@ -65,5 +65,25 @@ describe("resolveAuthOrigin", () => {
 
     await storeSiteUrl(testDb.database, "https://shop.example.com");
     expect(await resolveAuthOrigin(runtimeWith(testDb.database, "node"))).toBeNull();
+  });
+});
+describe("isUsernamePlaceholderSignUp", () => {
+  function signUpRequest(email: string) {
+    return new Request("https://shop.example.com/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "buyer1", username: "buyer1", email, password: "password-1234" }),
+    });
+  }
+
+  test("recognises username placeholder sign-up and keeps the body readable", async () => {
+    const request = signUpRequest("buyer1@account.local");
+    expect(await isUsernamePlaceholderSignUp(request)).toBe(true);
+    const body = (await request.json()) as { username?: string };
+    expect(body.username).toBe("buyer1");
+  });
+
+  test("does not exempt real email sign-up", async () => {
+    expect(await isUsernamePlaceholderSignUp(signUpRequest("buyer@example.com"))).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import type { RuntimeAdapter } from "@universal-middleware/core";
+import { isUsernamePlaceholderEmail } from "@/lib/username-account";
 import { getSiteSettings } from "@/server/site/public-settings";
 
 function normalizeOrigin(value: string): string | null {
@@ -41,6 +42,19 @@ export function rewriteRequestOrigin(request: Request, origin: string): Request 
     // @ts-expect-error Cloudflare Workers RequestInit extension
     duplex: "half",
   });
+}
+
+// Username + password sign-up carries an internal placeholder email and never
+// sends mail (see server/better-auth.ts guards), so it must not be blocked by
+// the missing-site-URL gate that protects outgoing email links. Reads a clone
+// so the original request body stays intact for Better Auth.
+export async function isUsernamePlaceholderSignUp(request: Request): Promise<boolean> {
+  try {
+    const body = (await request.clone().json()) as { email?: unknown };
+    return typeof body.email === "string" && isUsernamePlaceholderEmail(body.email);
+  } catch {
+    return false;
+  }
 }
 
 export function withAuthNoStore(response: Response): Response {
