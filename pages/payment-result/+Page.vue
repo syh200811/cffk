@@ -20,17 +20,16 @@
           <template v-if="order">
             <div class="flex items-center justify-between gap-4 rounded-md border p-4"><span>{{ messages.paymentResult.orderStatus }}</span><Badge :variant="statusVariant(order.status)">{{ statusLabel(order.status) }}</Badge></div>
             <div class="grid gap-3 border-y py-4"><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.orderNumber }}</span><span class="font-mono text-xs">{{ order.orderNo }}</span></div><div v-if="order.skuName" class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.sku }}</span><span>{{ order.skuName }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.amount }}</span><span>{{ order.amount }}<CurrencyHint :currency="order.currency" /></span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.paymentStatusLabel }}</span><span>{{ paymentStatusLabel(order.paymentStatus) }}</span></div><div class="flex justify-between gap-4"><span class="text-muted-foreground">{{ messages.paymentResult.deliveryStatusLabel }}</span><span>{{ deliveryStatusLabel(order.deliveryStatus) }}</span></div></div>
-            <div v-if="order.deliveries.length"><p class="font-medium">{{ messages.paymentResult.deliveryContents }}</p><pre class="overflow-x-auto whitespace-pre-wrap rounded-md border bg-muted/50 p-3 font-mono text-xs leading-6">{{ order.deliveries.join("\n") }}</pre></div>
+            <OrderProgress v-if="order.buyerClaimedPaidAt || order.paymentStatus === 'PAID' || order.deliveries.length" :order="order" />
             <template v-else>
               <p class="text-muted-foreground">{{ messages.paymentResult.pendingDelivery }}</p>
               <p class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepPending }}</p>
             </template>
-            <p v-if="order.deliveries.length" class="rounded-2xl bg-muted/60 px-4 py-3 leading-6 text-muted-foreground">{{ messages.paymentResult.nextStepDelivered }}</p>
           </template>
         </CardContent>
         <CardFooter class="flex justify-between gap-3">
           <a :href="orderPageHref" class="text-sm font-medium hover:text-muted-foreground">{{ messages.paymentResult.openOrderLookup }}</a>
-          <Button v-if="order?.paymentStatus === 'UNPAID'" variant="outline" size="sm" :disabled="refreshing" @click="refreshOrder">{{ refreshing ? messages.paymentResult.refreshing : messages.paymentResult.refresh }}</Button>
+          <Button v-if="order && shouldPollOrder(order)" variant="outline" size="sm" :disabled="refreshing" @click="refreshOrder">{{ refreshing ? messages.paymentResult.refreshing : messages.paymentResult.refresh }}</Button>
         </CardFooter>
       </Card>
     </section>
@@ -42,6 +41,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { useData } from "vike-vue/useData";
 import { usePageContext } from "vike-vue/usePageContext";
+import OrderProgress from "@/components/storefront/OrderProgress.vue";
+import { shouldPollOrder } from "@/lib/order-progress";
 import PublicNav from "@/components/storefront/PublicNav.vue";
 import StorefrontBrand from "@/components/storefront/StorefrontBrand.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -81,9 +82,10 @@ onMounted(() => {
     email.value = Object.entries(groups).find(([, orders]) => orders.some((item) => item.orderNo === data.orderNo))?.[0];
     if (!email.value) return;
   }
+  document.addEventListener("visibilitychange", onVisibilityChange);
   void refreshOrder();
 });
-onBeforeUnmount(() => { if (timer) clearInterval(timer); });
+onBeforeUnmount(() => { stopPolling(); document.removeEventListener("visibilitychange", onVisibilityChange); });
 
 async function refreshOrder() {
   if (!data.orderNo || (!pageContext.user && !email.value) || refreshing.value) return;
@@ -96,8 +98,7 @@ async function refreshOrder() {
       return;
     }
     order.value = result;
-    if (result.paymentStatus === "UNPAID" && !timer) timer = setInterval(() => { void refreshOrder(); }, 5000);
-    if (result.paymentStatus !== "UNPAID" && timer) { clearInterval(timer); timer = undefined; }
+    if (shouldPollOrder(result)) startPolling(); else stopPolling();
   } catch (cause) {
     error.value = userErrorMessage(cause, messages.value.paymentResult.hints.refreshFailed);
   } finally {
@@ -105,6 +106,12 @@ async function refreshOrder() {
   }
 }
 
+function startPolling() { if (timer || document.visibilityState === "hidden") return; timer = setInterval(() => { void refreshOrder(); }, 4000); }
+function stopPolling() { if (timer) { clearInterval(timer); timer = undefined; } }
+function onVisibilityChange() {
+  if (document.visibilityState === "hidden") { stopPolling(); return; }
+  if (shouldPollOrder(order.value)) { void refreshOrder(); startPolling(); }
+}
 function statusLabel(status: PublicOrder["status"]) { return { PENDING: messages.value.paymentResult.status.pending, PAID: messages.value.paymentResult.status.paid, DELIVERED: messages.value.paymentResult.status.delivered, CLOSED: messages.value.paymentResult.status.closed, FAILED: messages.value.paymentResult.status.failed }[status]; }
 function paymentStatusLabel(status: PublicOrder["paymentStatus"]) { return { UNPAID: messages.value.paymentResult.paymentStatus.unpaid, PAID: messages.value.paymentResult.paymentStatus.paid, FAILED: messages.value.paymentResult.paymentStatus.failed }[status]; }
 function deliveryStatusLabel(status: PublicOrder["deliveryStatus"]) { return { NOT_DELIVERED: messages.value.paymentResult.deliveryStatus.notDelivered, DELIVERING: messages.value.paymentResult.deliveryStatus.delivering, DELIVERED: messages.value.paymentResult.deliveryStatus.delivered, FAILED: messages.value.paymentResult.deliveryStatus.failed }[status]; }
