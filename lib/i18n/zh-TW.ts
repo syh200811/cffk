@@ -292,6 +292,7 @@ export default {
     savingAddress: "儲存中...",
     saveAddress: "儲存地址",
     paymentMethod: "付款方式",
+    paymentMethodHint: "👇 在這裡選擇付款方式",
     discountCode: "優惠券",
     removeDiscount: "移除優惠券",
     applyingDiscount: "套用中...",

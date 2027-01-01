@@ -70,6 +70,22 @@
                     </div>
                   </div>
                   <p v-if="!methods.length" class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{{ messages.productCheckout.noAvailablePaymentChannel }}</p>
+                  <div v-if="methods.length" class="grid gap-2 rounded-xl border-2 border-primary/40 bg-primary/5 p-3">
+                    <span class="flex flex-wrap items-center gap-2 text-[15px] font-bold"><span class="text-destructive">*</span>{{ messages.productCheckout.paymentMethod }}<span class="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">{{ messages.productCheckout.paymentMethodHint }}</span></span>
+                    <div class="grid gap-2" :class="methods.length > 1 ? 'grid-cols-2' : 'grid-cols-1'" role="group" :aria-label="messages.productCheckout.paymentMethod">
+                      <Button
+                        v-for="item in methods"
+                        :key="item.key"
+                        type="button"
+                        :variant="selectedMethod === item.key ? 'default' : 'outline'"
+                        class="h-11 justify-center whitespace-normal px-3 py-1.5 text-center text-base font-semibold leading-5"
+                        :aria-pressed="selectedMethod === item.key"
+                        @click="selectedMethod = item.key"
+                      >
+                        {{ methodLabel(item) }}
+                      </Button>
+                    </div>
+                  </div>
                   <label class="grid min-w-0 gap-1.5 text-[13px] font-medium">{{ messages.productCheckout.contactEmail }}<Input v-model="contactValue" type="text" autocomplete="off" maxlength="200" :placeholder="messages.productCheckout.contactOptionalHint" class="h-10 text-base" /></label>
                   <div class="grid min-w-0 gap-1.5 text-[13px] font-medium">
                     <span class="flex items-baseline justify-between gap-2"><span class="flex items-center gap-1"><span class="text-destructive">*</span> {{ messages.productCheckout.quantity }}</span><span v-if="quantityLimitNote" class="text-xs font-normal text-muted-foreground">{{ quantityLimitNote }}</span><span v-else-if="isStockLimited" class="text-xs font-normal text-muted-foreground">{{ t(messages.productCheckout.availableStock, { count: availableStock }) }}</span></span>
@@ -109,22 +125,6 @@
                       </div>
                     </div>
                   </FieldSet>
-                  <div v-if="methods.length" class="grid gap-1.5 text-[13px] font-medium">
-                    <span>{{ messages.productCheckout.paymentMethod }}</span>
-                    <div class="grid grid-cols-2 gap-2" role="group" :aria-label="messages.productCheckout.paymentMethod">
-                      <Button
-                        v-for="item in methods"
-                        :key="item.key"
-                        type="button"
-                        :variant="selectedMethod === item.key ? 'default' : 'outline'"
-                        class="h-10 justify-center whitespace-normal px-3 py-1.5 text-center text-sm leading-5"
-                        :aria-pressed="selectedMethod === item.key"
-                        @click="selectedMethod = item.key"
-                      >
-                        {{ methodLabel(item) }}
-                      </Button>
-                    </div>
-                  </div>
                   <div class="grid gap-1.5 text-[13px] font-medium">
                     <span>{{ messages.productCheckout.discountCode }}</span>
                     <div class="flex gap-2">
