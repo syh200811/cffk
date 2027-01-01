@@ -520,7 +520,7 @@ async function internalOnSaveProduct(input: {
   }
 }
 
-async function internalOnDeleteProduct(input: { id: number }) {
+async function internalOnDeleteProduct(input: { id: number; force?: boolean }) {
   const { db } = getAdminDb();
   if (!input || typeof input !== "object" || !Number.isInteger(input.id) || input.id <= 0) appError("PRODUCT_ID_INVALID");
   const [target, cardCount, orderCount] = await Promise.all([
@@ -532,13 +532,20 @@ async function internalOnDeleteProduct(input: { id: number }) {
     )),
   ]);
   if (!target[0]) appError("PRODUCT_NOT_FOUND");
-  if ((cardCount[0]?.value ?? 0) > 0 || (orderCount[0]?.value ?? 0) > 0) appError("PRODUCT_DELETE_REJECTED");
-  // Closed unpaid orders keep their snapshots but release the product foreign keys.
-  await db.update(order).set({ productId: null, productSkuId: null, updatedAt: new Date() }).where(and(
-    eq(order.productId, input.id),
-    eq(order.status, "CLOSED"),
-    eq(order.paymentStatus, "UNPAID"),
-  ));
+  if (!input.force && ((cardCount[0]?.value ?? 0) > 0 || (orderCount[0]?.value ?? 0) > 0)) appError("PRODUCT_DELETE_REJECTED");
+  // Orders keep their snapshots but release the product foreign keys.
+  // Force delete (admin confirmed in dialog) detaches every order and
+  // removes the product's card records so test products can be cleaned up.
+  if (input.force) {
+    await db.delete(card).where(eq(card.productId, input.id));
+    await db.update(order).set({ productId: null, productSkuId: null, updatedAt: new Date() }).where(eq(order.productId, input.id));
+  } else {
+    await db.update(order).set({ productId: null, productSkuId: null, updatedAt: new Date() }).where(and(
+      eq(order.productId, input.id),
+      eq(order.status, "CLOSED"),
+      eq(order.paymentStatus, "UNPAID"),
+    ));
+  }
   // Neither productSku nor supplierBinding cascades from product_v2. Remove
   // bindings first, then the now-orphaned local SKUs.
   const skuRows = await db.select({ id: productSku.id }).from(productSku).where(eq(productSku.productId, input.id));
