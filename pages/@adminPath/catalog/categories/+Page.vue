@@ -29,7 +29,7 @@
       <template #cell-name="{ row }"><div :class="row.parentId ? 'pl-5 font-normal text-muted-foreground' : 'font-medium'"><span v-if="row.parentId" class="mr-1">↳</span>{{ row.name }}</div></template>
       <template #cell-status="{ row }"><Badge :variant="row.status === 'ACTIVE' ? 'default' : 'secondary'">{{ row.status === "ACTIVE" ? "启用" : "停用" }}</Badge></template>
       <template #cell-isFeatured="{ row }"><Switch :model-value="row.isFeatured" :disabled="row.status !== 'ACTIVE' || row.parentId !== null || featuringId === row.id" :title="row.parentId !== null ? '只有一级分类可以设为推荐分类' : row.status === 'ACTIVE' ? '在首页默认选中此分类' : '请先启用分类'" :aria-label="`推荐分类：${row.name}`" @update:model-value="setFeatured(row, $event)" /></template>
-      <template #actions="{ row }"><Button variant="ghost" size="sm" :title="isDefaultCategory(row) ? '默认分类可以改显示名' : undefined" @click="openEdit(row)">编辑</Button><Button variant="ghost" size="sm" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不可停用' : undefined" @click="setStatus(row)">{{ row.status === "ACTIVE" ? "停用" : "启用" }}</Button></template>
+      <template #actions="{ row }"><Button variant="ghost" size="sm" :title="isDefaultCategory(row) ? '默认分类可以改显示名' : undefined" @click="openEdit(row)">编辑</Button><Button variant="ghost" size="sm" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不可停用' : undefined" @click="setStatus(row)">{{ row.status === "ACTIVE" ? "停用" : "启用" }}</Button><Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" :disabled="isDefaultCategory(row)" :title="isDefaultCategory(row) ? '默认分类不能删除' : undefined" @click="deletingCategory = row">删除</Button></template>
       <template #pagination>
         <Pagination
           :total="filteredCategories.length"
@@ -77,6 +77,19 @@
         </form>
       </DialogContent>
     </Dialog>
+
+    <Dialog :open="deletingCategory !== null" @update:open="deletingCategory = null">
+      <DialogContent>
+        <DialogHeader class="pr-8">
+          <DialogTitle>删除分类「{{ deletingCategory?.name }}」？</DialogTitle>
+          <DialogDescription>删除后不能恢复。分类下有子分类或商品时会被拦住，不会误删。</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" :disabled="deleting" @click="deletingCategory = null">取消</Button>
+          <Button type="button" variant="destructive" :disabled="deleting" @click="deleteCategory">{{ deleting ? "删除中..." : "确认删除" }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </section>
 </template>
 
@@ -99,7 +112,7 @@ import { PlusIcon, RefreshCwIcon } from "@lucide/vue";
 import { slugifyLazy } from "@/lib/slugify-client";
 import { runTelefunc, userErrorMessage } from "@/lib/telefunc-client";
 import { getAdminListCache, setAdminListCache } from "@/lib/admin-list-cache";
-import { onGetCatalogAdminData, onSaveCategory, onSetCategoryFeatured, onSetCategoryStatus } from "@/server/catalog/admin.telefunc";
+import { onDeleteCategory, onGetCatalogAdminData, onSaveCategory, onSetCategoryFeatured, onSetCategoryStatus } from "@/server/catalog/admin.telefunc";
 
 type Catalog = Awaited<ReturnType<typeof onGetCatalogAdminData>>;
 type Category = Catalog["categories"][number];
@@ -131,6 +144,8 @@ const saving = ref(false);
 const featuringId = ref<number | null>(null);
 const loadError = ref<string | null>(null);
 const dialogOpen = ref(false);
+const deletingCategory = ref<Category | null>(null);
+const deleting = ref(false);
 const form = reactive({ id: undefined as number | undefined, name: "", slug: "", parentId: null as number | null, description: "", sort: 0 });
 const editorLocale = ref<EditorLocale>("zh-CN");
 const translations = reactive<Record<"zh-TW" | "en-US", CategoryTranslation>>({
@@ -184,6 +199,7 @@ function openEdit(item: Category) {
 }
 async function saveCategory() { saving.value = true; try { await runTelefunc(() => onSaveCategory({ ...form, translations: { ...translations } })); dialogOpen.value = false; resetForm(); await loadCategories(); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { saving.value = false; } }
 async function setStatus(item: Category) { try { await runTelefunc(() => onSetCategoryStatus({ id: item.id, status: item.status === "ACTIVE" ? "DISABLED" : "ACTIVE" })); await loadCategories(); } catch { /* runTelefunc 已显示统一错误提示。 */ } }
+async function deleteCategory() { if (!deletingCategory.value || deleting.value) return; deleting.value = true; try { await runTelefunc(() => onDeleteCategory({ id: deletingCategory.value!.id }), { successMessage: "分类已删除。" }); deletingCategory.value = null; await loadCategories(); } catch { /* runTelefunc 已显示统一错误提示。 */ } finally { deleting.value = false; } }
 async function setFeatured(item: Category, value: unknown) {
   featuringId.value = item.id;
   try {

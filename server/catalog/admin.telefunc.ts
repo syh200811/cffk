@@ -373,6 +373,21 @@ async function internalOnSetCategoryFeatured(input: { id: number; featured: bool
   return { id: input.id, isFeatured: featured };
 }
 
+async function internalOnDeleteCategory(input: { id: number }) {
+  const { db } = getAdminDb();
+  if (!input || !Number.isInteger(input.id) || input.id < 1) appError("CATEGORY_NOT_FOUND");
+  const [target] = await db.select({ slug: category.slug }).from(category).where(eq(category.id, input.id)).limit(1);
+  if (!target) appError("CATEGORY_NOT_FOUND");
+  if (target.slug === "default") appError("CATEGORY_DEFAULT_DELETE_FORBIDDEN");
+  const [child] = await db.select({ id: category.id }).from(category).where(eq(category.parentId, input.id)).limit(1);
+  if (child) appError("CATEGORY_HAS_CHILDREN_DELETE_FORBIDDEN");
+  const [productCount] = await db.select({ value: count() }).from(productV2).where(eq(productV2.categoryId, input.id));
+  if ((productCount?.value ?? 0) > 0) appError("CATEGORY_HAS_PRODUCTS_DELETE_FORBIDDEN");
+  const [deleted] = await db.delete(category).where(eq(category.id, input.id)).returning({ id: category.id });
+  if (!deleted) appError("CATEGORY_NOT_FOUND");
+  return deleted;
+}
+
 type ProductSkuInput = {
   id?: number;
   name: string;
@@ -575,6 +590,7 @@ export const onGetCatalogAdminData = telefuncAction(internalOnGetCatalogAdminDat
 export const onGetProductAdminDetail = telefuncAction(internalOnGetProductAdminDetail);
 export const onSaveCategory = telefuncAction(async (...args: Parameters<typeof internalOnSaveCategory>) => { const result = await internalOnSaveCategory(...args); invalidatePublicCatalogCache(); return result; });
 export const onSetCategoryStatus = telefuncAction(async (...args: Parameters<typeof internalOnSetCategoryStatus>) => { const result = await internalOnSetCategoryStatus(...args); invalidatePublicCatalogCache(); return result; });
+export const onDeleteCategory = telefuncAction(async (...args: Parameters<typeof internalOnDeleteCategory>) => { const result = await internalOnDeleteCategory(...args); invalidatePublicCatalogCache(); return result; });
 export const onSetCategoryFeatured = telefuncAction(async (...args: Parameters<typeof internalOnSetCategoryFeatured>) => { const result = await internalOnSetCategoryFeatured(...args); invalidatePublicCatalogCache(); return result; });
 export const onSaveProduct = telefuncAction(async (...args: Parameters<typeof internalOnSaveProduct>) => { const result = await internalOnSaveProduct(...args); invalidatePublicCatalogCache(); return result; });
 export const onDeleteProduct = telefuncAction(async (...args: Parameters<typeof internalOnDeleteProduct>) => { const result = await internalOnDeleteProduct(...args); invalidatePublicCatalogCache(); return result; });
